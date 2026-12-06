@@ -353,9 +353,7 @@ impl<T> AsyncReceiver<T> {
     }
 
     pub fn recv(&self) -> RecvFuture<'_, T> {
-        RecvFuture {
-            inner: &self.inner,
-        }
+        RecvFuture { inner: &self.inner }
     }
 
     pub fn poll_recv(&self, cx: &mut Context<'_>) -> Poll<Option<T>> {

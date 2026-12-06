@@ -1,9 +1,20 @@
 //! Full-stack server showcasing WebSocket Pub/Sub (`WsHub`), native JSON/Form/Multipart
-//! parsing, async `fetch()`, `ReverseProxy`, TLS SNI/mTLS/hot-reload, and Unix sockets.
+//! parsing, async `fetch()`, `ReverseProxy`, and Unix domain sockets.
 //!
-//! Run on Linux (`io_uring`/`epoll`) or macOS (`kqueue`):
-//!   cargo run --release --example full_stack -- --port 8080
-//!   cargo run --release --example full_stack -- --port 8081 --upstream http://127.0.0.1:8080
+//! Run:
+//! ```bash
+//! cargo run --release --example full_stack -- --port 8080
+//! cargo run --release --example full_stack -- --port 8081 --upstream http://127.0.0.1:8080
+//! ```
+//!
+//! Try it:
+//! ```bash
+//! curl -s http://127.0.0.1:8080/health
+//! curl -s -X POST http://127.0.0.1:8080/json -H 'Content-Type: application/json' -d '{"name":"ferro","n":41}'
+//! curl -s -X POST http://127.0.0.1:8080/form -d 'a=1&b=hello+world'
+//! curl -s -X POST http://127.0.0.1:8080/upload -F 'field=value'
+//! curl -s -X POST http://127.0.0.1:8080/publish/lobby -d 'hello room'
+//! ```
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
@@ -87,7 +98,10 @@ fn main() -> ferro_http::Result<()> {
     // Pure-Rust RFC 8259 JSON parse & serialize.
     app.post("/json", |req| match req.json() {
         Ok(val) => {
-            let name = val.get("name").and_then(JsonValue::as_str).unwrap_or("world");
+            let name = val
+                .get("name")
+                .and_then(JsonValue::as_str)
+                .unwrap_or("world");
             let n = val.get("n").and_then(JsonValue::as_i64).unwrap_or(0);
             let out = JsonValue::object()
                 .field("ok", true)

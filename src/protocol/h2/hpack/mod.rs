@@ -135,10 +135,7 @@ impl HpackDecoder {
                 saw_header = true;
                 let (index, used) = decode_int(&block[pos..], 7)?;
                 pos += used;
-                let (n, v) = self
-                    .table
-                    .get(index)
-                    .ok_or(HpackError::CompressionError)?;
+                let (n, v) = self.table.get(index).ok_or(HpackError::CompressionError)?;
                 list_size = list_size.saturating_add(n.len() + v.len() + 32);
                 if list_size > max_header_list_size || out.len() >= max_header_count {
                     too_large = true;

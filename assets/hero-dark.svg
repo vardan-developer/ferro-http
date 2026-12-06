@@ -17,19 +17,19 @@
       <rect width="38" height="38" rx="8" fill="rgba(255,106,31,0.16)" stroke="rgba(255,106,31,0.45)" stroke-width="1.2"/>
       <circle cx="19" cy="19" r="10.5" fill="none" stroke="#FF6A1F" stroke-width="2.5" stroke-dasharray="46 18" stroke-linecap="round"/>
       <path d="M16 14.5 L24 19 L16 23.5" fill="none" stroke="#F6F4F2" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="52" y="16" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600" letter-spacing="1.4" fill="#FF6A1F">ZERO-DEPENDENCY RUST ENGINE</text>
+      <text x="52" y="16" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600" letter-spacing="1.4" fill="#FF6A1F">ZERO-CARGO-DEPENDENCY RUST ENGINE</text>
       <text x="52" y="33" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#B4B1AF">io_uring · epoll · kqueue · FastTls13 · kTLS · QUIC</text>
     </g>
 
     <text x="44" y="138" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="52" font-weight="800" letter-spacing="-1.6" fill="#F6F4F2">ferro-http<tspan fill="#FF6A1F">.</tspan></text>
-    <text x="44" y="170" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="400" fill="#B4B1AF">Production-oriented HTTP/1.1, HTTP/2, HTTP/3, TLS 1.3, WebSocket &amp; Reverse Proxy</text>
-    <text x="44" y="193" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="400" fill="#B4B1AF">framework built from scratch in Rust with <tspan fill="#F6F4F2" font-weight="600">zero external crates</tspan>.</text>
+    <text x="44" y="170" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="400" fill="#B4B1AF">HTTP/1.1, HTTP/2, HTTP/3, TLS 1.3, WebSocket &amp; Reverse Proxy</text>
+    <text x="44" y="193" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="400" fill="#B4B1AF">web server in Rust with <tspan fill="#F6F4F2" font-weight="600">zero Cargo crates</tspan> (runtime dlopen for TLS/z).</text>
 
     
   <g transform="translate(44,216)">
     <rect width="162" height="52" rx="8" fill="#302E2D" stroke="rgba(246,244,242,0.10)" stroke-width="1"/>
     <text x="14" y="24" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="700" fill="#FF6A1F">0 CRATES</text>
-    <text x="14" y="41" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#B4B1AF">Zero external deps</text>
+    <text x="14" y="41" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#B4B1AF">Zero Cargo deps</text>
   </g>
   <g transform="translate(218,216)">
     <rect width="162" height="52" rx="8" fill="#302E2D" stroke="rgba(246,244,242,0.10)" stroke-width="1"/>
@@ -43,8 +43,8 @@
   </g>
   <g transform="translate(566,216)">
     <rect width="162" height="52" rx="8" fill="#302E2D" stroke="rgba(246,244,242,0.10)" stroke-width="1"/>
-    <text x="14" y="24" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="700" fill="#FF6A1F">3.09M / s</text>
-    <text x="14" y="41" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#B4B1AF">TFB plaintext 0-err</text>
+    <text x="14" y="24" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="700" fill="#FF6A1F">567.6k / s</text>
+    <text x="14" y="41" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#B4B1AF">Self-run TFB /json</text>
   </g>
 
     <!-- Right technical io_uring ring-buffer schematic -->

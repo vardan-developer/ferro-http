@@ -10,7 +10,7 @@ use std::sync::Arc;
 use crate::http::{HeaderMap, Method, Request, StatusCode, Uri, Version};
 use crate::protocol::h3::frame::{
     is_reserved_h2_frame, parse_h3_frame, write_h3_frame, H3FrameParse, H3_FRAME_DATA,
-    H3_FRAME_HEADERS, H3_FRAME_ERROR, H3_FRAME_UNEXPECTED, H3_MESSAGE_ERROR,
+    H3_FRAME_ERROR, H3_FRAME_HEADERS, H3_FRAME_UNEXPECTED, H3_MESSAGE_ERROR,
     H3_QPACK_DECOMPRESSION_FAILED,
 };
 use crate::protocol::h3::qpack::{
@@ -175,12 +175,10 @@ pub fn decode_h3_trailers(
     let (tfields, used_dynamic) =
         decode_qpack_block_with_table(trailer_payload, table, max_header_bytes, max_header_count)
             .map_err(|e| match e {
-                QpackError::Blocked(_) => H3HeadError::QpackBlocked,
-                QpackError::DecompressionFailed => {
-                    H3HeadError::Error(H3_QPACK_DECOMPRESSION_FAILED)
-                }
-                QpackError::HeaderListTooLarge => H3HeadError::Error(H3_MESSAGE_ERROR),
-            })?;
+            QpackError::Blocked(_) => H3HeadError::QpackBlocked,
+            QpackError::DecompressionFailed => H3HeadError::Error(H3_QPACK_DECOMPRESSION_FAILED),
+            QpackError::HeaderListTooLarge => H3HeadError::Error(H3_MESSAGE_ERROR),
+        })?;
     let mut trailers = HeaderMap::new();
     for (k, v) in tfields {
         if k.is_empty()
@@ -445,7 +443,10 @@ pub fn encode_h3_request(
         entries.push((lower.into_bytes(), v.as_bytes().to_vec()));
     }
     if !has_cl && !body.is_empty() {
-        entries.push((b"content-length".to_vec(), body.len().to_string().into_bytes()));
+        entries.push((
+            b"content-length".to_vec(),
+            body.len().to_string().into_bytes(),
+        ));
     }
 
     let refs: Vec<(&[u8], &[u8])> = entries
@@ -479,7 +480,9 @@ pub fn decode_h3_response_with_table(
     max_header_count: usize,
     max_response_bytes: usize,
 ) -> Result<DecodedH3Response, H3RespDecodeError> {
-    let max_frame = max_response_bytes.max(max_header_bytes).saturating_add(4096);
+    let max_frame = max_response_bytes
+        .max(max_header_bytes)
+        .saturating_add(4096);
     let mut pos = 0usize;
     let mut status: Option<StatusCode> = None;
     let mut headers = HeaderMap::new();
@@ -491,7 +494,9 @@ pub fn decode_h3_response_with_table(
     while pos < stream_bytes.len() {
         match parse_h3_frame(&stream_bytes[pos..], max_frame) {
             H3FrameParse::NeedMore => {
-                return Err(H3RespDecodeError::Fatal("truncated HTTP/3 response frame".into()));
+                return Err(H3RespDecodeError::Fatal(
+                    "truncated HTTP/3 response frame".into(),
+                ));
             }
             H3FrameParse::TooLarge => {
                 return Err(H3RespDecodeError::Fatal(
@@ -514,7 +519,9 @@ pub fn decode_h3_response_with_table(
                         )
                         .map_err(|e| match e {
                             QpackError::Blocked(_) => H3RespDecodeError::QpackBlocked,
-                            _ => H3RespDecodeError::Fatal("QPACK response decode failed".to_owned()),
+                            _ => {
+                                H3RespDecodeError::Fatal("QPACK response decode failed".to_owned())
+                            }
                         })?;
                         used_dynamic |= dyn_used;
                         if !got_final_headers {
@@ -525,7 +532,9 @@ pub fn decode_h3_response_with_table(
                                     H3RespDecodeError::Fatal("invalid UTF-8 header name".to_owned())
                                 })?;
                                 let vs = String::from_utf8(v).map_err(|_| {
-                                    H3RespDecodeError::Fatal("invalid UTF-8 header value".to_owned())
+                                    H3RespDecodeError::Fatal(
+                                        "invalid UTF-8 header value".to_owned(),
+                                    )
                                 })?;
                                 if ks == ":status" {
                                     let code = vs
@@ -533,7 +542,9 @@ pub fn decode_h3_response_with_table(
                                         .ok()
                                         .and_then(StatusCode::from_u16)
                                         .ok_or_else(|| {
-                                            H3RespDecodeError::Fatal(format!("invalid :status '{vs}'"))
+                                            H3RespDecodeError::Fatal(format!(
+                                                "invalid :status '{vs}'"
+                                            ))
                                         })?;
                                     st = Some(code);
                                 } else if !ks.starts_with(':') {
@@ -553,10 +564,14 @@ pub fn decode_h3_response_with_table(
                         } else {
                             for (k, v) in fields {
                                 let ks = String::from_utf8(k).map_err(|_| {
-                                    H3RespDecodeError::Fatal("invalid UTF-8 trailer name".to_owned())
+                                    H3RespDecodeError::Fatal(
+                                        "invalid UTF-8 trailer name".to_owned(),
+                                    )
                                 })?;
                                 let vs = String::from_utf8(v).map_err(|_| {
-                                    H3RespDecodeError::Fatal("invalid UTF-8 trailer value".to_owned())
+                                    H3RespDecodeError::Fatal(
+                                        "invalid UTF-8 trailer value".to_owned(),
+                                    )
                                 })?;
                                 if !ks.starts_with(':') {
                                     trailers.append(ks, vs);

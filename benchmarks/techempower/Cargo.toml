@@ -3,8 +3,16 @@ name = "ferro-tfb"
 version = "0.1.0"
 edition = "2021"
 
+# Standalone crate: keep cargo from adopting the parent ferro-http manifest.
+[workspace]
+
 [dependencies]
-ferro-http = { path = "../.." }
+ferro-http = "0.1"
+# For unreleased local dev testing inside TechEmpower/FrameworkBenchmarks
+# (copy the ferro-http crate into ./ferro-http inside the Docker build context):
+# ferro-http = { path = "./ferro-http" }
+# Or when compiling directly inside this repository checkout:
+# ferro-http = { path = "../.." }
 
 [profile.release]
 opt-level = 3

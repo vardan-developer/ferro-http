@@ -216,7 +216,10 @@ fn run_h2_suite(backend: Backend) {
     );
     let get_str = String::from_utf8_lossy(&get_out.stdout);
     assert!(get_str.starts_with("HTTP/2 200"), "got:\n{get_str}");
-    assert!(get_str.contains("ver=HTTP/2.0 tls=true alpn=h2"), "got:\n{get_str}");
+    assert!(
+        get_str.contains("ver=HTTP/2.0 tls=true alpn=h2"),
+        "got:\n{get_str}"
+    );
 
     // 128 KiB POST echo over HTTP/2 (exercises flow-control WINDOW_UPDATE replenishment!).
     let post_payload = dir.path().join("post128k.bin");
@@ -264,7 +267,10 @@ fn run_h2_suite(backend: Backend) {
         .expect("curl hints h2");
     assert!(hints_out.status.success());
     let hints_str = String::from_utf8_lossy(&hints_out.stdout);
-    assert!(hints_str.contains("HTTP/2 103"), "missing 103:\n{hints_str}");
+    assert!(
+        hints_str.contains("HTTP/2 103"),
+        "missing 103:\n{hints_str}"
+    );
     assert!(hints_str.contains("with-early-hints"), "got:\n{hints_str}");
 
     let stream_out = Command::new("curl")
@@ -357,7 +363,10 @@ fn run_h2_suite(backend: Backend) {
             String::from_utf8_lossy(&ng_out.stderr)
         );
         let ng_str = String::from_utf8_lossy(&ng_out.stdout);
-        assert!(ng_str.contains("x-h2-trailer: passed"), "missing trailer in nghttp:\n{ng_str}");
+        assert!(
+            ng_str.contains("x-h2-trailer: passed"),
+            "missing trailer in nghttp:\n{ng_str}"
+        );
         assert!(ng_str.contains("slow-done-15"), "missing offload result");
     }
 

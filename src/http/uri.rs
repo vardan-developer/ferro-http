@@ -46,17 +46,23 @@ impl Uri {
             }
             let after_scheme = scheme_pos + 3;
             let rest = &raw[after_scheme..];
-            let authority_end = rest.find(['/', '?', '#']).map(|i| after_scheme + i).unwrap_or(raw.len());
+            let authority_end = rest
+                .find(['/', '?', '#'])
+                .map(|i| after_scheme + i)
+                .unwrap_or(raw.len());
             if authority_end == after_scheme {
                 return None;
             }
-            let (path_start, path_end, query_start) = if authority_end < raw.len() && raw.as_bytes()[authority_end] == b'/' {
-                let (pe, qs) = split_path_query(raw, authority_end);
-                (authority_end, pe, qs)
-            } else {
-                let qs = raw[authority_end..].find('?').map(|i| authority_end + i + 1);
-                (authority_end, authority_end, qs)
-            };
+            let (path_start, path_end, query_start) =
+                if authority_end < raw.len() && raw.as_bytes()[authority_end] == b'/' {
+                    let (pe, qs) = split_path_query(raw, authority_end);
+                    (authority_end, pe, qs)
+                } else {
+                    let qs = raw[authority_end..]
+                        .find('?')
+                        .map(|i| authority_end + i + 1);
+                    (authority_end, authority_end, qs)
+                };
             return Some(Self {
                 raw: raw.to_owned(),
                 form: TargetForm::Absolute,

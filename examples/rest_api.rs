@@ -1,3 +1,23 @@
+//! REST API example showing nested sub-routers (`Router` + `App::nest`), typed JSON serialization
+//! with `ferro_json!`, custom request-ID middleware, response compression, and CPU-offloaded
+//! blocking routes (`post_blocking`).
+//!
+//! Run:
+//! ```bash
+//! cargo run --example rest_api
+//! ```
+//!
+//! Try it:
+//! ```bash
+//! curl -s http://127.0.0.1:8080/health
+//! curl -s -X POST http://127.0.0.1:8080/api/v1/items -d 'first item'
+//! curl -s http://127.0.0.1:8080/api/v1/items
+//! curl -s http://127.0.0.1:8080/api/v1/items/1
+//! curl -s -X PATCH http://127.0.0.1:8080/api/v1/items/1 -d ' (updated)'
+//! curl -i -X DELETE http://127.0.0.1:8080/api/v1/items/1
+//! curl -s -X POST http://127.0.0.1:8080/api/v1/compute -d 'hello world'
+//! ```
+
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -5,9 +25,29 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use ferro_http::{
-    App, Compression, Cors, Next, PanicRecovery, Request, Response, Router, ServerConfig,
-    StatusCode,
+    ferro_json, App, Compression, Cors, Next, PanicRecovery, Request, Response, Router,
+    ServerConfig, StatusCode,
 };
+
+ferro_json! {
+    struct HealthResp {
+        status: String,
+    }
+}
+
+ferro_json! {
+    struct Item {
+        id: u64,
+        value: String,
+    }
+}
+
+ferro_json! {
+    struct ComputeResp {
+        bytes: usize,
+        checksum: u64,
+    }
+}
 
 fn main() -> ferro_http::Result<()> {
     let store: Arc<RwLock<HashMap<u64, String>>> = Arc::new(RwLock::new(HashMap::new()));
@@ -22,10 +62,10 @@ fn main() -> ferro_http::Result<()> {
 
     let mut app = App::with_config(cfg);
 
-    // Express-style global middleware stack.
-    app.use_middleware(PanicRecovery);
+    // Global middleware stack (first registered = outermost).
     app.use_middleware(Compression::new());
     app.use_middleware(Cors::permissive());
+    app.use_middleware(PanicRecovery);
     app.use_middleware(move |mut req: Request, next: Next<'_>| {
         let id = req_counter.fetch_add(1, Ordering::Relaxed);
         req.extensions_mut().insert(id);
@@ -33,7 +73,11 @@ fn main() -> ferro_http::Result<()> {
         res.set_header("X-Request-Id", id.to_string())
     });
 
-    app.get("/health", |_req| Response::ok().json_raw(r#"{"status":"ok"}"#))?;
+    app.get("/health", |_req| {
+        Response::ok().json_typed(&HealthResp {
+            status: "ok".to_owned(),
+        })
+    })?;
 
     // Nested `/api/v1` sub-router demonstrating GET/POST/PUT/PATCH/DELETE + path params.
     let mut api = Router::new();
@@ -42,12 +86,15 @@ fn main() -> ferro_http::Result<()> {
         let store = Arc::clone(&store);
         api.get("/items", move |_req| {
             let guard = store.read().unwrap();
-            let mut entries: Vec<String> = guard
+            let mut entries: Vec<Item> = guard
                 .iter()
-                .map(|(k, v)| format!(r#"{{"id":{k},"value":"{}"}}"#, escape_json(v)))
+                .map(|(&id, value)| Item {
+                    id,
+                    value: value.clone(),
+                })
                 .collect();
-            entries.sort();
-            Response::ok().json_raw(format!("[{}]", entries.join(",")))
+            entries.sort_by_key(|item| item.id);
+            Response::ok().json_typed(&entries)
         })?;
     }
 
@@ -60,10 +107,10 @@ fn main() -> ferro_http::Result<()> {
             };
             let id = next_id.fetch_add(1, Ordering::Relaxed);
             store.write().unwrap().insert(id, value.to_owned());
-            Response::created().json_raw(format!(
-                r#"{{"id":{id},"value":"{}"}}"#,
-                escape_json(value)
-            ))
+            Response::created().json_typed(&Item {
+                id,
+                value: value.to_owned(),
+            })
         })?;
     }
 
@@ -75,8 +122,10 @@ fn main() -> ferro_http::Result<()> {
             };
             let guard = store.read().unwrap();
             match guard.get(&id) {
-                Some(v) => Response::ok()
-                    .json_raw(format!(r#"{{"id":{id},"value":"{}"}}"#, escape_json(v))),
+                Some(v) => Response::ok().json_typed(&Item {
+                    id,
+                    value: v.clone(),
+                }),
                 None => Response::not_found(),
             }
         })?;
@@ -92,10 +141,10 @@ fn main() -> ferro_http::Result<()> {
                 return Response::bad_request("body must be valid UTF-8\n");
             };
             store.write().unwrap().insert(id, value.to_owned());
-            Response::ok().json_raw(format!(
-                r#"{{"id":{id},"value":"{}"}}"#,
-                escape_json(value)
-            ))
+            Response::ok().json_typed(&Item {
+                id,
+                value: value.to_owned(),
+            })
         })?;
     }
 
@@ -112,8 +161,10 @@ fn main() -> ferro_http::Result<()> {
             match guard.get_mut(&id) {
                 Some(v) => {
                     v.push_str(suffix);
-                    Response::ok()
-                        .json_raw(format!(r#"{{"id":{id},"value":"{}"}}"#, escape_json(v)))
+                    Response::ok().json_typed(&Item {
+                        id,
+                        value: v.clone(),
+                    })
                 }
                 None => Response::not_found(),
             }
@@ -138,29 +189,17 @@ fn main() -> ferro_http::Result<()> {
     api.post_blocking("/compute", |req| {
         std::thread::sleep(Duration::from_millis(5));
         let sum: u64 = req.body_bytes().iter().map(|&b| u64::from(b)).sum();
-        Response::new(StatusCode::OK).json_raw(format!(
-            r#"{{"bytes":{},"checksum":{sum}}}"#,
-            req.body_bytes().len()
-        ))
+        Response::new(StatusCode::OK).json_typed(&ComputeResp {
+            bytes: req.body_bytes().len(),
+            checksum: sum,
+        })
     })?;
 
     app.nest("/api/v1", api)?;
 
-    eprintln!("ferro-http rest_api listening on {}", app.config().bind_addr);
+    eprintln!(
+        "ferro-http rest_api listening on {}",
+        app.config().bind_addr
+    );
     app.run()
-}
-
-fn escape_json(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c => out.push(c),
-        }
-    }
-    out
 }

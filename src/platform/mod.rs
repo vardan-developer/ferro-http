@@ -1,11 +1,11 @@
 #[cfg(target_os = "linux")]
-pub mod epoll;
+pub(crate) mod epoll;
 #[cfg(target_os = "linux")]
-pub mod io_uring;
+pub(crate) mod io_uring;
 #[cfg(target_os = "macos")]
-pub mod kqueue;
+pub(crate) mod kqueue;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub mod sys;
+pub(crate) mod sys;
 
 use crate::config::Backend;
 use crate::error::{Error, Result};
@@ -18,7 +18,7 @@ pub enum ActiveBackend {
 }
 
 #[cfg(target_os = "linux")]
-pub fn select_backend(requested: Backend) -> Result<ActiveBackend> {
+pub(crate) fn select_backend(requested: Backend) -> Result<ActiveBackend> {
     match requested {
         Backend::Epoll => Ok(ActiveBackend::Epoll),
         Backend::Kqueue => Err(Error::UnsupportedPlatform(
@@ -44,7 +44,7 @@ pub fn select_backend(requested: Backend) -> Result<ActiveBackend> {
 }
 
 #[cfg(target_os = "macos")]
-pub fn select_backend(requested: Backend) -> Result<ActiveBackend> {
+pub(crate) fn select_backend(requested: Backend) -> Result<ActiveBackend> {
     match requested {
         Backend::Auto | Backend::Kqueue => Ok(ActiveBackend::Kqueue),
         Backend::IoUring => Err(Error::UnsupportedPlatform(
@@ -57,7 +57,7 @@ pub fn select_backend(requested: Backend) -> Result<ActiveBackend> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub fn select_backend(_requested: Backend) -> Result<ActiveBackend> {
+pub(crate) fn select_backend(_requested: Backend) -> Result<ActiveBackend> {
     Err(Error::UnsupportedPlatform(
         "Linux (io_uring/epoll) or macOS (kqueue) is required to run the network reactor",
     ))

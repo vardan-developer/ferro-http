@@ -1,5 +1,5 @@
-pub mod frame;
-pub mod handshake;
+pub(crate) mod frame;
+pub(crate) mod handshake;
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;

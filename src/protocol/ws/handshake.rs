@@ -12,7 +12,13 @@ pub struct WsUpgradeInfo {
 
 /// Pure-Rust FIPS 180-4 SHA-1 implementation (used exclusively for RFC 6455 Sec-WebSocket-Accept).
 pub fn sha1(data: &[u8]) -> [u8; 20] {
-    let mut h: [u32; 5] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0];
+    let mut h: [u32; 5] = [
+        0x6745_2301,
+        0xEFCD_AB89,
+        0x98BA_DCFE,
+        0x1032_5476,
+        0xC3D2_E1F0,
+    ];
 
     let bit_len = (data.len() as u64).wrapping_mul(8);
     let mut padded = Vec::with_capacity((data.len() + 9 + 63) & !63);

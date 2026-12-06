@@ -1,17 +1,17 @@
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub mod acceptor;
+pub(crate) mod acceptor;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub mod connection;
+pub(crate) mod connection;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub mod fast_proxy;
+pub(crate) mod fast_proxy;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub mod offload;
+pub(crate) mod offload;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub mod pool;
-pub mod server;
-pub mod slab;
-pub mod timer;
+pub(crate) mod pool;
+pub(crate) mod server;
+pub(crate) mod slab;
+pub(crate) mod timer;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub mod worker;
+pub(crate) mod worker;
 
 pub use server::{App, ServerHandle};

@@ -1,4 +1,5 @@
 pub mod auth;
+#[cfg(feature = "cache")]
 pub mod cache;
 pub mod common;
 pub mod compression;
@@ -13,10 +14,13 @@ pub use auth::{
     sign_hs256_jwt, sign_rs256_jwt, BasicAuth, BasicUser, BearerAuth, BearerToken, JwtAuth,
     JwtClaims,
 };
+#[cfg(feature = "cache")]
 pub use cache::ResponseCache;
+#[cfg(feature = "otlp")]
+pub use common::OtlpExporter;
 pub use common::{
-    parse_traceparent, Cors, ExportedSpan, OtlpExporter, PanicRecovery, RequestId, RequestIdValue,
-    RequestLogger, StructuredLogger, TraceContext, TraceSpan,
+    parse_traceparent, Cors, ExportedSpan, PanicRecovery, RequestId, RequestIdValue, RequestLogger,
+    StructuredLogger, TraceContext, TraceSpan,
 };
 pub use compression::{
     available_encodings, decompress_body, deflate_ws_payload, inflate_ws_payload,

@@ -1,15 +1,17 @@
+#[cfg(feature = "acme")]
 pub mod acme;
-pub mod quic;
+pub(crate) mod quic;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::error::Result;
+#[cfg(feature = "acme")]
 pub use acme::{
     build_ec_p256_csr_der, parse_x509_not_after_unix, AcmeChallengeMiddleware, AcmeChallengeStore,
     AcmeClient, AcmeConfig, Dns01Provider, LETS_ENCRYPT_PRODUCTION, LETS_ENCRYPT_STAGING,
 };
 pub use quic::{quic_is_available, H3Client};
-use crate::error::Result;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TlsVersion {
@@ -68,7 +70,8 @@ impl TlsConfig {
         cert_pem: impl Into<PathBuf>,
         key_pem: impl Into<PathBuf>,
     ) -> Self {
-        self.sni_certs.push((host.into(), cert_pem.into(), key_pem.into()));
+        self.sni_certs
+            .push((host.into(), cert_pem.into(), key_pem.into()));
         self
     }
 
@@ -303,6 +306,9 @@ mod imp {
     type SslGet1PeerCertFn = unsafe extern "C" fn(*const c_void) -> *mut c_void;
     type SslCtrlFn = unsafe extern "C" fn(*mut c_void, c_int, c_long, *mut c_void) -> c_long;
     type SslSet1HostFn = unsafe extern "C" fn(*mut c_void, *const c_char) -> c_int;
+    type SslSet1IpAscFn = unsafe extern "C" fn(*mut c_void, *const c_char) -> c_int;
+    type SslGet0ParamFn = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
+    type X509VerifyParamSet1IpAscFn = unsafe extern "C" fn(*mut c_void, *const c_char) -> c_int;
 
     type BioSMemFn = unsafe extern "C" fn() -> *const c_void;
     type BioNewFn = unsafe extern "C" fn(*const c_void) -> *mut c_void;
@@ -354,8 +360,7 @@ mod imp {
     type EvpCipherUpdateFn =
         unsafe extern "C" fn(*mut c_void, *mut u8, *mut c_int, *const u8, c_int) -> c_int;
     type EvpCipherFinalExFn = unsafe extern "C" fn(*mut c_void, *mut u8, *mut c_int) -> c_int;
-    type EvpCipherCtxCtrlFn =
-        unsafe extern "C" fn(*mut c_void, c_int, c_int, *mut c_void) -> c_int;
+    type EvpCipherCtxCtrlFn = unsafe extern "C" fn(*mut c_void, c_int, c_int, *mut c_void) -> c_int;
     type BioMethNewFn = unsafe extern "C" fn(c_int, *const c_char) -> *mut c_void;
     type BioWriteCb = unsafe extern "C" fn(*mut c_void, *const c_char, c_int) -> c_int;
     type BioReadCb = unsafe extern "C" fn(*mut c_void, *mut c_char, c_int) -> c_int;
@@ -443,10 +448,8 @@ mod imp {
                         s.rx_leftover.clear();
                         s.rx_leftover_pos = 0;
                     }
-                    let tail = std::slice::from_raw_parts(
-                        s.rx_ptr.add(s.rx_pos),
-                        s.rx_len - s.rx_pos,
-                    );
+                    let tail =
+                        std::slice::from_raw_parts(s.rx_ptr.add(s.rx_pos), s.rx_len - s.rx_pos);
                     s.rx_leftover.extend_from_slice(tail);
                 }
                 s.rx_ptr = ptr::null();
@@ -494,11 +497,7 @@ mod imp {
         len
     }
 
-    unsafe extern "C" fn ferro_bio_read(
-        bio: *mut c_void,
-        buf: *mut c_char,
-        len: c_int,
-    ) -> c_int {
+    unsafe extern "C" fn ferro_bio_read(bio: *mut c_void, buf: *mut c_char, len: c_int) -> c_int {
         let Some(api) = ssl_api() else {
             return -1;
         };
@@ -614,6 +613,9 @@ mod imp {
         ssl_get1_peer_certificate: SslGet1PeerCertFn,
         ssl_ctrl: SslCtrlFn,
         ssl_set1_host: SslSet1HostFn,
+        ssl_set1_ip_asc: Option<SslSet1IpAscFn>,
+        ssl_get0_param: Option<SslGet0ParamFn>,
+        x509_verify_param_set1_ip_asc: Option<X509VerifyParamSet1IpAscFn>,
         bio_s_mem: BioSMemFn,
         bio_new: BioNewFn,
         bio_free: BioFreeFn,
@@ -741,6 +743,9 @@ mod imp {
                     ssl_get1_peer_certificate: sym(ssl, b"SSL_get1_peer_certificate\0")?,
                     ssl_ctrl: sym(ssl, b"SSL_ctrl\0")?,
                     ssl_set1_host: sym(ssl, b"SSL_set1_host\0")?,
+                    ssl_set1_ip_asc: sym(ssl, b"SSL_set1_ip_asc\0"),
+                    ssl_get0_param: sym(ssl, b"SSL_get0_param\0"),
+                    x509_verify_param_set1_ip_asc: sym(crypto, b"X509_VERIFY_PARAM_set1_ip_asc\0"),
                     bio_s_mem: sym(crypto, b"BIO_s_mem\0")?,
                     bio_new: sym(crypto, b"BIO_new\0")?,
                     bio_free: sym(crypto, b"BIO_free\0")?,
@@ -764,10 +769,9 @@ mod imp {
                     evp_sha256: sym(crypto, b"EVP_sha256\0"),
                     evp_sha384: sym(crypto, b"EVP_sha384\0"),
                     ktls_ex_idx: {
-                        if let Some(f) = sym::<CryptoGetExNewIndexFn>(
-                            crypto,
-                            b"CRYPTO_get_ex_new_index\0",
-                        ) {
+                        if let Some(f) =
+                            sym::<CryptoGetExNewIndexFn>(crypto, b"CRYPTO_get_ex_new_index\0")
+                        {
                             f(
                                 CRYPTO_EX_INDEX_SSL,
                                 0,
@@ -790,7 +794,8 @@ mod imp {
                         let m_w: Option<BioMethSetWriteFn> = sym(crypto, b"BIO_meth_set_write\0");
                         let m_r: Option<BioMethSetReadFn> = sym(crypto, b"BIO_meth_set_read\0");
                         let m_c: Option<BioMethSetCtrlFn> = sym(crypto, b"BIO_meth_set_ctrl\0");
-                        let m_cr: Option<BioMethSetCreateFn> = sym(crypto, b"BIO_meth_set_create\0");
+                        let m_cr: Option<BioMethSetCreateFn> =
+                            sym(crypto, b"BIO_meth_set_create\0");
                         if let (Some(f_new), Some(f_w), Some(f_r), Some(f_c), Some(f_cr)) =
                             (m_new, m_w, m_r, m_c, m_cr)
                         {
@@ -1151,8 +1156,12 @@ mod imp {
                 TlsVersion::Tls12 => TLS1_2_VERSION,
                 TlsVersion::Tls13 => TLS1_3_VERSION,
             };
-            if (api.ssl_ctx_ctrl)(ctx, SSL_CTRL_SET_MIN_PROTO_VERSION, min_ver, ptr::null_mut())
-                != 1
+            if (api.ssl_ctx_ctrl)(
+                ctx,
+                SSL_CTRL_SET_MIN_PROTO_VERSION,
+                min_ver,
+                ptr::null_mut(),
+            ) != 1
             {
                 return Err(Error::Tls(format!(
                     "failed to set min TLS version: {}",
@@ -1218,11 +1227,7 @@ mod imp {
                     unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int,
                     GenericCallback,
                 >(ocsp_status_cb);
-                (api.ssl_ctx_callback_ctrl)(
-                    ctx,
-                    SSL_CTRL_SET_TLSEXT_STATUS_REQ_CB,
-                    Some(ocsp_cb),
-                );
+                (api.ssl_ctx_callback_ctrl)(ctx, SSL_CTRL_SET_TLSEXT_STATUS_REQ_CB, Some(ocsp_cb));
                 let store_ptr: *const OcspStore = ocsp_store;
                 (api.ssl_ctx_ctrl)(
                     ctx,
@@ -1488,7 +1493,8 @@ mod imp {
                 (api.ssl_set_bio)(ssl, rbio, wbio);
                 (api.ssl_set_accept_state)(ssl);
 
-                let need_keys = (state.ktls_enabled || state.fast_tls_enabled) && api.ktls_ex_idx >= 0;
+                let need_keys =
+                    (state.ktls_enabled || state.fast_tls_enabled) && api.ktls_ex_idx >= 0;
                 let ktls_slot = if need_keys {
                     if let Some(set_ex) = api.ssl_set_ex_data {
                         let mut slot = Box::new(KtlsKeySlot {
@@ -1857,8 +1863,13 @@ mod imp {
                         if s.is_empty() {
                             continue;
                         }
-                        if enc_upd(self.tx_ctx, out_ptr, &mut outl, s.as_ptr(), s.len() as c_int)
-                            != 1
+                        if enc_upd(
+                            self.tx_ctx,
+                            out_ptr,
+                            &mut outl,
+                            s.as_ptr(),
+                            s.len() as c_int,
+                        ) != 1
                         {
                             return Err("EVP_EncryptUpdate payload failed".to_owned());
                         }
@@ -1906,7 +1917,9 @@ mod imp {
             while idx < slices.len() {
                 let mut rec_len = 0usize;
                 let mut count = 0usize;
-                while idx < slices.len() && rec_len < MAX_TLS13_PLAINTEXT && count < rec_slices.len()
+                while idx < slices.len()
+                    && rec_len < MAX_TLS13_PLAINTEXT
+                    && count < rec_slices.len()
                 {
                     let cur = &slices[idx][off..];
                     if cur.is_empty() {
@@ -2041,7 +2054,9 @@ mod imp {
                         return Err("TLS 1.3 encrypted alert received".to_owned());
                     }
                     0x16 => {
-                        return Err("TLS 1.3 post-handshake message unsupported in fast path".to_owned());
+                        return Err(
+                            "TLS 1.3 post-handshake message unsupported in fast path".to_owned()
+                        );
                     }
                     _ => return Err("unknown TLS 1.3 inner content type".to_owned()),
                 }
@@ -2228,7 +2243,8 @@ mod imp {
 
         /// Lazily upgrades an active `FastTls13` TX stream to Linux kernel TLS (`SOL_TLS` `TLS_TX`
         /// with `TLS_TX_ZEROCOPY_RO`) at the exact current `tx_seq` when serving a static file via
-        /// `sendfile(2)`, keeping `FastTls13` AVX-512 RX decryption intact.
+        /// `sendfile(2)`, keeping `FastTls13` OpenSSL `EVP_CIPHER_CTX` hardware-accelerated AEAD RX
+        /// decryption intact.
         pub fn try_enable_lazy_ktls_tx(&mut self, fd: RawFd) -> bool {
             #[cfg(not(target_os = "linux"))]
             {
@@ -2422,7 +2438,9 @@ mod imp {
                         (TLS_CIPHER_AES_GCM_256, 32usize, unsafe { sha384_fn() })
                     }
                     "TLS_CHACHA20_POLY1305_SHA256" => {
-                        (TLS_CIPHER_CHACHA20_POLY1305, 32usize, unsafe { sha256_fn() })
+                        (TLS_CIPHER_CHACHA20_POLY1305, 32usize, unsafe {
+                            sha256_fn()
+                        })
                     }
                     _ => return false,
                 };
@@ -2523,11 +2541,8 @@ mod imp {
                                 if api.ktls_ex_idx >= 0 {
                                     if let Some(set_ex) = api.ssl_set_ex_data {
                                         unsafe {
-                                            let _ = set_ex(
-                                                self.ssl,
-                                                api.ktls_ex_idx,
-                                                ptr::null_mut(),
-                                            );
+                                            let _ =
+                                                set_ex(self.ssl, api.ktls_ex_idx, ptr::null_mut());
                                         }
                                     }
                                 }
@@ -2554,7 +2569,9 @@ mod imp {
 
         #[inline]
         pub fn alpn_str(&self) -> Option<&str> {
-            self.alpn.as_ref().map(crate::http::request::AlpnValue::as_str)
+            self.alpn
+                .as_ref()
+                .map(crate::http::request::AlpnValue::as_str)
         }
 
         #[inline]
@@ -2753,9 +2770,8 @@ mod imp {
                     && wire_out.len() == wire_before
                     && coalesced_rx_records.is_some()
                 {
-                    let rem_pending = unsafe {
-                        (api.bio_ctrl)(self.rbio, BIO_CTRL_PENDING, 0, ptr::null_mut())
-                    };
+                    let rem_pending =
+                        unsafe { (api.bio_ctrl)(self.rbio, BIO_CTRL_PENDING, 0, ptr::null_mut()) };
                     if rem_pending == 0 {
                         self.ktls_rx_ready_seq = coalesced_rx_records;
                     }
@@ -2994,11 +3010,8 @@ mod imp {
 
                 if !config.alpn_protocols.is_empty() {
                     if let Some(wire) = encode_alpn_wire(&config.alpn_protocols) {
-                        let _ = (api.ssl_ctx_set_alpn_protos)(
-                            ctx,
-                            wire.as_ptr(),
-                            wire.len() as c_uint,
-                        );
+                        let _ =
+                            (api.ssl_ctx_set_alpn_protos)(ctx, wire.as_ptr(), wire.len() as c_uint);
                     }
                 }
 
@@ -3032,19 +3045,76 @@ mod imp {
                     ptr::null_mut(),
                 );
 
-                if !config.server_name.is_empty()
-                    && config.server_name.parse::<IpAddr>().is_err()
-                {
-                    if let Ok(host_c) = CString::new(config.server_name.as_str()) {
-                        (api.ssl_ctrl)(
-                            ssl,
-                            SSL_CTRL_SET_TLSEXT_HOSTNAME,
-                            TLSEXT_NAMETYPE_HOST_NAME as c_long,
-                            host_c.as_ptr() as *mut c_void,
-                        );
-                        if !config.insecure_skip_verify {
-                            let _ = (api.ssl_set1_host)(ssl, host_c.as_ptr());
+                let raw_name = config.server_name.trim();
+                let unbracketed = raw_name
+                    .strip_prefix('[')
+                    .and_then(|s| s.strip_suffix(']'))
+                    .unwrap_or(raw_name);
+                let is_ip = !unbracketed.is_empty() && unbracketed.parse::<IpAddr>().is_ok();
+
+                if raw_name.is_empty() {
+                    if !config.insecure_skip_verify {
+                        (api.ssl_free)(ssl);
+                        return Err(Error::Tls(
+                            "TLS certificate verification requires a non-empty server_name".into(),
+                        ));
+                    }
+                } else if is_ip {
+                    // RFC 6066 §3: literal IPv4/IPv6 addresses are NOT permitted in the SNI
+                    // host_name extension; bind IP SAN verification on the SSL object instead.
+                    if !config.insecure_skip_verify {
+                        let ip_c = match CString::new(unbracketed) {
+                            Ok(c) => c,
+                            Err(_) => {
+                                (api.ssl_free)(ssl);
+                                return Err(Error::Tls(
+                                    "server IP address contains interior NUL".into(),
+                                ));
+                            }
+                        };
+                        let ok = if let Some(set1_ip) = api.ssl_set1_ip_asc {
+                            set1_ip(ssl, ip_c.as_ptr()) == 1
+                        } else if let (Some(get0_param), Some(set1_ip)) =
+                            (api.ssl_get0_param, api.x509_verify_param_set1_ip_asc)
+                        {
+                            let param = get0_param(ssl);
+                            !param.is_null() && set1_ip(param, ip_c.as_ptr()) == 1
+                        } else {
+                            (api.ssl_free)(ssl);
+                            return Err(Error::Tls(
+                                "OpenSSL IP identity verification symbols unavailable".into(),
+                            ));
+                        };
+                        if !ok {
+                            let err = drain_error_string(api);
+                            (api.ssl_free)(ssl);
+                            return Err(Error::Tls(format!(
+                                "TLS IP identity verification setup failed for '{unbracketed}': {err}"
+                            )));
                         }
+                    }
+                } else {
+                    let host_c = match CString::new(raw_name) {
+                        Ok(c) => c,
+                        Err(_) => {
+                            (api.ssl_free)(ssl);
+                            return Err(Error::Tls("TLS server_name contains interior NUL".into()));
+                        }
+                    };
+                    (api.ssl_ctrl)(
+                        ssl,
+                        SSL_CTRL_SET_TLSEXT_HOSTNAME,
+                        TLSEXT_NAMETYPE_HOST_NAME as c_long,
+                        host_c.as_ptr() as *mut c_void,
+                    );
+                    if !config.insecure_skip_verify
+                        && (api.ssl_set1_host)(ssl, host_c.as_ptr()) != 1
+                    {
+                        let err = drain_error_string(api);
+                        (api.ssl_free)(ssl);
+                        return Err(Error::Tls(format!(
+                            "SSL_set1_host failed for '{raw_name}': {err}"
+                        )));
                     }
                 }
 
@@ -3350,11 +3420,11 @@ mod imp {
             false
         }
 
-        pub fn try_enable_lazy_ktls_tx(&mut self, _fd: RawFd) -> bool {
+        pub fn try_enable_lazy_ktls_tx(&mut self, _fd: i32) -> bool {
             false
         }
 
-        pub fn try_enable_lazy_ktls_full(&mut self, _fd: RawFd) -> bool {
+        pub fn try_enable_lazy_ktls_full(&mut self, _fd: i32) -> bool {
             false
         }
 

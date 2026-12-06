@@ -104,14 +104,16 @@ pub struct Connection {
     pub requests_served: u64,
     pub pipelined_batch: u16,
 
-    // io_uring in-flight operation flags (used only by the io_uring worker loop).
+    // io_uring in-flight operation flags (used only by the io_uring worker loop on Linux).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fixed_file_idx: Option<u32>,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub recv_armed: bool,
     pub send_in_flight: bool,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub send_zc_notif_pending: bool,
     pub pollout_armed: bool,
     pub shutdown_issued: bool,
-    pub close_issued: bool,
 }
 
 impl Connection {
@@ -169,7 +171,6 @@ impl Connection {
             send_zc_notif_pending: false,
             pollout_armed: false,
             shutdown_issued: false,
-            close_issued: false,
         }
     }
 
@@ -193,6 +194,7 @@ impl Connection {
         self.tls.as_ref().is_some_and(TlsSession::is_fast_tls_tx)
     }
 
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     #[inline]
     pub fn try_enable_lazy_ktls_tx(&mut self) -> bool {
         if self.send_in_flight || self.has_any_unsent() {
@@ -204,6 +206,7 @@ impl Connection {
             .is_some_and(|tls| tls.try_enable_lazy_ktls_tx(fd))
     }
 
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     #[inline]
     pub fn try_enable_lazy_ktls_full(&mut self) -> bool {
         if self.send_in_flight || self.has_any_unsent() {
@@ -415,17 +418,5 @@ impl Connection {
         self.requests_served += 1;
         self.pipelined_batch = self.pipelined_batch.saturating_add(1);
         self.state = ConnState::ReadingHead;
-    }
-
-    pub fn has_io_uring_inflight(&self) -> bool {
-        #[cfg(target_os = "linux")]
-        let proxy_busy = self.proxy.as_ref().is_some_and(|p| p.has_inflight());
-        #[cfg(not(target_os = "linux"))]
-        let proxy_busy = false;
-        self.recv_armed
-            || self.send_in_flight
-            || self.send_zc_notif_pending
-            || self.pollout_armed
-            || proxy_busy
     }
 }

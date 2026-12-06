@@ -229,7 +229,11 @@ enum PartialDecode<T> {
     Error(QpackError),
 }
 
-fn decode_prefixed_int_streaming(buf: &[u8], pos: &mut usize, prefix_bits: u8) -> PartialDecode<usize> {
+fn decode_prefixed_int_streaming(
+    buf: &[u8],
+    pos: &mut usize,
+    prefix_bits: u8,
+) -> PartialDecode<usize> {
     if *pos >= buf.len() {
         return PartialDecode::Incomplete;
     }
@@ -374,10 +378,7 @@ impl QpackDynamicTable {
 
     /// Inserts a new `(name, value)` entry into the dynamic table (RFC 9204 §3.2.2).
     pub fn insert(&mut self, name: Vec<u8>, value: Vec<u8>) -> Result<usize, QpackError> {
-        let entry_size = name
-            .len()
-            .saturating_add(value.len())
-            .saturating_add(32);
+        let entry_size = name.len().saturating_add(value.len()).saturating_add(32);
         if entry_size > self.capacity {
             return Err(QpackError::DecompressionFailed);
         }
@@ -405,7 +406,12 @@ impl QpackDynamicTable {
 
     /// RFC 9204 §3.2.5: Field-section relative index (`0` = `base - 1`).
     #[inline]
-    pub fn get_field_relative(&self, base: usize, rel_idx: usize, ric: usize) -> Option<(&[u8], &[u8])> {
+    pub fn get_field_relative(
+        &self,
+        base: usize,
+        rel_idx: usize,
+        ric: usize,
+    ) -> Option<(&[u8], &[u8])> {
         let abs = base.checked_sub(1)?.checked_sub(rel_idx)?;
         if abs >= ric {
             return None;
@@ -415,7 +421,12 @@ impl QpackDynamicTable {
 
     /// RFC 9204 §3.2.6: Field-section post-base index (`0` = `base`).
     #[inline]
-    pub fn get_post_base(&self, base: usize, post_idx: usize, ric: usize) -> Option<(&[u8], &[u8])> {
+    pub fn get_post_base(
+        &self,
+        base: usize,
+        post_idx: usize,
+        ric: usize,
+    ) -> Option<(&[u8], &[u8])> {
         let abs = base.checked_add(post_idx)?;
         if abs >= ric {
             return None;
@@ -666,7 +677,12 @@ pub fn encode_qpack_set_capacity(capacity: usize, out: &mut Vec<u8>) {
 }
 
 /// RFC 9204 §4.3.2: Encodes an Encoder Stream `Insert With Name Reference` instruction.
-pub fn encode_qpack_insert_name_ref(is_static: bool, index: usize, value: &[u8], out: &mut Vec<u8>) {
+pub fn encode_qpack_insert_name_ref(
+    is_static: bool,
+    index: usize,
+    value: &[u8],
+    out: &mut Vec<u8>,
+) {
     let mask = if is_static { 0xC0 } else { 0x80 };
     encode_prefixed_int(index, 6, mask, out);
     encode_string(value, 7, 0x00, 0x80, out);
@@ -933,8 +949,8 @@ impl QpackDynamicEncoder {
             Dynamic(usize),
         }
 
-        let can_block = self.peer_blocked_streams > 0
-            && self.blocked_stream_count < self.peer_blocked_streams;
+        let can_block =
+            self.peer_blocked_streams > 0 && self.blocked_stream_count < self.peer_blocked_streams;
         let mut plan = Vec::with_capacity(headers.len());
         let mut ric = 0usize;
 

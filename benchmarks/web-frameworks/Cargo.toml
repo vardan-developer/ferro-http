@@ -1,0 +1,26 @@
+[package]
+name = "server"
+version = "0.1.0"
+edition = "2021"
+
+# Standalone crate: keep cargo from adopting the parent ferro-http manifest.
+[workspace]
+
+[[bin]]
+name = "server"
+path = "src/main.rs"
+
+[dependencies]
+ferro-http = "0.1"
+# For unreleased local dev testing inside the-benchmarker/web-frameworks
+# (after copying the ferro-http crate into ./ferro-http and uncommenting `files` in config.yaml):
+# ferro-http = { path = "./ferro-http" }
+# Or when testing directly from this repository checkout:
+# ferro-http = { path = "../.." }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use crate::async_rt::BoxFuture;
 use crate::error::Result;
-use crate::http::{Method, PathParams, Request, Response, StatusCode, TargetForm};
+use crate::http::{IntoResponse, Method, PathParams, Request, Response, StatusCode, TargetForm};
 use crate::protocol::ws::handshake::validate_upgrade;
 use crate::protocol::ws::{FnWsHandler, WsAccept, WsConn, WsMessage, WsUpgradeHandler};
 use crate::routing::middleware::{
@@ -175,12 +175,11 @@ impl Router {
         }
     }
 
-    pub fn route(
-        &mut self,
-        method: Method,
-        path: &str,
-        handler: impl Fn(Request) -> Response + Send + Sync + 'static,
-    ) -> Result<&mut Self> {
+    pub fn route<F, R>(&mut self, method: Method, path: &str, handler: F) -> Result<&mut Self>
+    where
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
+    {
         self.route_handler(method, path, handler)
     }
 
@@ -206,57 +205,91 @@ impl Router {
         Ok(self)
     }
 
-    pub fn route_blocking<F>(&mut self, method: Method, path: &str, f: F) -> Result<&mut Self>
+    /// Registers a handler for all standard HTTP methods (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`,
+    /// `DELETE`, `OPTIONS`) on `path`.
+    pub fn any<F, R>(&mut self, path: &str, handler: F) -> Result<&mut Self>
     where
-        F: Fn(Request) -> Response + Send + Sync + 'static,
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
+    {
+        let arc: Arc<dyn Handler> = Arc::new(handler);
+        for method in [
+            Method::Get,
+            Method::Head,
+            Method::Post,
+            Method::Put,
+            Method::Patch,
+            Method::Delete,
+            Method::Options,
+        ] {
+            self.tree.insert(path, method.clone(), Arc::clone(&arc))?;
+            self.routes.push(RegisteredRoute {
+                method,
+                path: path.to_owned(),
+                handler: Arc::clone(&arc),
+            });
+        }
+        Ok(self)
+    }
+
+    pub fn route_blocking<F, R>(&mut self, method: Method, path: &str, f: F) -> Result<&mut Self>
+    where
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
     {
         self.route_handler(method, path, BlockingHandler(f))
     }
 
-    pub fn route_async<F, Fut>(&mut self, method: Method, path: &str, f: F) -> Result<&mut Self>
+    pub fn route_async<F, Fut, R>(&mut self, method: Method, path: &str, f: F) -> Result<&mut Self>
     where
         F: Fn(Request) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Response> + Send + 'static,
+        Fut: Future<Output = R> + Send + 'static,
+        R: IntoResponse,
     {
         self.route_handler(method, path, AsyncHandler::new(f))
     }
 
-    pub fn get_async<F, Fut>(&mut self, path: &str, f: F) -> Result<&mut Self>
+    pub fn get_async<F, Fut, R>(&mut self, path: &str, f: F) -> Result<&mut Self>
     where
         F: Fn(Request) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Response> + Send + 'static,
+        Fut: Future<Output = R> + Send + 'static,
+        R: IntoResponse,
     {
         self.route_async(Method::Get, path, f)
     }
 
-    pub fn post_async<F, Fut>(&mut self, path: &str, f: F) -> Result<&mut Self>
+    pub fn post_async<F, Fut, R>(&mut self, path: &str, f: F) -> Result<&mut Self>
     where
         F: Fn(Request) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Response> + Send + 'static,
+        Fut: Future<Output = R> + Send + 'static,
+        R: IntoResponse,
     {
         self.route_async(Method::Post, path, f)
     }
 
-    pub fn put_async<F, Fut>(&mut self, path: &str, f: F) -> Result<&mut Self>
+    pub fn put_async<F, Fut, R>(&mut self, path: &str, f: F) -> Result<&mut Self>
     where
         F: Fn(Request) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Response> + Send + 'static,
+        Fut: Future<Output = R> + Send + 'static,
+        R: IntoResponse,
     {
         self.route_async(Method::Put, path, f)
     }
 
-    pub fn delete_async<F, Fut>(&mut self, path: &str, f: F) -> Result<&mut Self>
+    pub fn delete_async<F, Fut, R>(&mut self, path: &str, f: F) -> Result<&mut Self>
     where
         F: Fn(Request) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Response> + Send + 'static,
+        Fut: Future<Output = R> + Send + 'static,
+        R: IntoResponse,
     {
         self.route_async(Method::Delete, path, f)
     }
 
-    pub fn patch_async<F, Fut>(&mut self, path: &str, f: F) -> Result<&mut Self>
+    pub fn patch_async<F, Fut, R>(&mut self, path: &str, f: F) -> Result<&mut Self>
     where
         F: Fn(Request) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Response> + Send + 'static,
+        Fut: Future<Output = R> + Send + 'static,
+        R: IntoResponse,
     {
         self.route_async(Method::Patch, path, f)
     }
@@ -318,93 +351,98 @@ impl Router {
         })
     }
 
-    pub fn get(
-        &mut self,
-        path: &str,
-        handler: impl Fn(Request) -> Response + Send + Sync + 'static,
-    ) -> Result<&mut Self> {
+    pub fn get<F, R>(&mut self, path: &str, handler: F) -> Result<&mut Self>
+    where
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
+    {
         self.route(Method::Get, path, handler)
     }
 
-    pub fn head(
-        &mut self,
-        path: &str,
-        handler: impl Fn(Request) -> Response + Send + Sync + 'static,
-    ) -> Result<&mut Self> {
+    pub fn head<F, R>(&mut self, path: &str, handler: F) -> Result<&mut Self>
+    where
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
+    {
         self.route(Method::Head, path, handler)
     }
 
-    pub fn post(
-        &mut self,
-        path: &str,
-        handler: impl Fn(Request) -> Response + Send + Sync + 'static,
-    ) -> Result<&mut Self> {
+    pub fn post<F, R>(&mut self, path: &str, handler: F) -> Result<&mut Self>
+    where
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
+    {
         self.route(Method::Post, path, handler)
     }
 
-    pub fn put(
-        &mut self,
-        path: &str,
-        handler: impl Fn(Request) -> Response + Send + Sync + 'static,
-    ) -> Result<&mut Self> {
+    pub fn put<F, R>(&mut self, path: &str, handler: F) -> Result<&mut Self>
+    where
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
+    {
         self.route(Method::Put, path, handler)
     }
 
-    pub fn delete(
-        &mut self,
-        path: &str,
-        handler: impl Fn(Request) -> Response + Send + Sync + 'static,
-    ) -> Result<&mut Self> {
+    pub fn delete<F, R>(&mut self, path: &str, handler: F) -> Result<&mut Self>
+    where
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
+    {
         self.route(Method::Delete, path, handler)
     }
 
-    pub fn patch(
-        &mut self,
-        path: &str,
-        handler: impl Fn(Request) -> Response + Send + Sync + 'static,
-    ) -> Result<&mut Self> {
+    pub fn patch<F, R>(&mut self, path: &str, handler: F) -> Result<&mut Self>
+    where
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
+    {
         self.route(Method::Patch, path, handler)
     }
 
-    pub fn options(
-        &mut self,
-        path: &str,
-        handler: impl Fn(Request) -> Response + Send + Sync + 'static,
-    ) -> Result<&mut Self> {
+    pub fn options<F, R>(&mut self, path: &str, handler: F) -> Result<&mut Self>
+    where
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
+    {
         self.route(Method::Options, path, handler)
     }
 
-    pub fn get_blocking<F>(&mut self, path: &str, f: F) -> Result<&mut Self>
+    pub fn get_blocking<F, R>(&mut self, path: &str, f: F) -> Result<&mut Self>
     where
-        F: Fn(Request) -> Response + Send + Sync + 'static,
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
     {
         self.route_blocking(Method::Get, path, f)
     }
 
-    pub fn post_blocking<F>(&mut self, path: &str, f: F) -> Result<&mut Self>
+    pub fn post_blocking<F, R>(&mut self, path: &str, f: F) -> Result<&mut Self>
     where
-        F: Fn(Request) -> Response + Send + Sync + 'static,
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
     {
         self.route_blocking(Method::Post, path, f)
     }
 
-    pub fn put_blocking<F>(&mut self, path: &str, f: F) -> Result<&mut Self>
+    pub fn put_blocking<F, R>(&mut self, path: &str, f: F) -> Result<&mut Self>
     where
-        F: Fn(Request) -> Response + Send + Sync + 'static,
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
     {
         self.route_blocking(Method::Put, path, f)
     }
 
-    pub fn delete_blocking<F>(&mut self, path: &str, f: F) -> Result<&mut Self>
+    pub fn delete_blocking<F, R>(&mut self, path: &str, f: F) -> Result<&mut Self>
     where
-        F: Fn(Request) -> Response + Send + Sync + 'static,
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
     {
         self.route_blocking(Method::Delete, path, f)
     }
 
-    pub fn patch_blocking<F>(&mut self, path: &str, f: F) -> Result<&mut Self>
+    pub fn patch_blocking<F, R>(&mut self, path: &str, f: F) -> Result<&mut Self>
     where
-        F: Fn(Request) -> Response + Send + Sync + 'static,
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
     {
         self.route_blocking(Method::Patch, path, f)
     }
@@ -493,9 +531,7 @@ impl Router {
                 (handler, params)
             }
             RadixLookup::NotFound => match &self.fallback {
-                Some(fb) if fb.accepts_websocket_upgrade() => {
-                    (Arc::clone(fb), PathParams::new())
-                }
+                Some(fb) if fb.accepts_websocket_upgrade() => (Arc::clone(fb), PathParams::new()),
                 _ => return WsPrecheck::NotWebSocket,
             },
             _ => return WsPrecheck::NotWebSocket,
@@ -545,9 +581,7 @@ impl Router {
                 (handler, params)
             }
             RadixLookup::NotFound => match &self.fallback {
-                Some(fb) if fb.accepts_websocket_upgrade() => {
-                    (Arc::clone(fb), PathParams::new())
-                }
+                Some(fb) if fb.accepts_websocket_upgrade() => (Arc::clone(fb), PathParams::new()),
                 _ => return WsPrecheck::NotWebSocket,
             },
             _ => return WsPrecheck::NotWebSocket,
@@ -625,8 +659,7 @@ impl Router {
             RadixLookup::MethodNotAllowed { allow, .. } => {
                 if expect_continue && *req.method() != Method::Options {
                     StreamPrecheck::Reject(
-                        Response::error_text(StatusCode::METHOD_NOT_ALLOWED)
-                            .header("Allow", allow),
+                        Response::error_text(StatusCode::METHOD_NOT_ALLOWED).header("Allow", allow),
                     )
                 } else {
                     StreamPrecheck::Buffered { max_body: None }
@@ -703,8 +736,7 @@ impl Router {
                     ResolvedRouteRef::BuiltIn(Response::no_content().header("Allow", allow))
                 } else {
                     ResolvedRouteRef::BuiltIn(
-                        Response::error_text(StatusCode::METHOD_NOT_ALLOWED)
-                            .header("Allow", allow),
+                        Response::error_text(StatusCode::METHOD_NOT_ALLOWED).header("Allow", allow),
                     )
                 }
             }
@@ -763,8 +795,7 @@ impl Router {
                     ResolvedRoute::BuiltIn(Response::no_content().header("Allow", allow))
                 } else {
                     ResolvedRoute::BuiltIn(
-                        Response::error_text(StatusCode::METHOD_NOT_ALLOWED)
-                            .header("Allow", allow),
+                        Response::error_text(StatusCode::METHOD_NOT_ALLOWED).header("Allow", allow),
                     )
                 }
             }
@@ -951,5 +982,113 @@ fn block_on_simple<F: Future>(mut fut: F) -> F::Output {
             g = sig.cvar.wait(g).unwrap_or_else(|e| e.into_inner());
         }
         *g = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::{Body, HeaderMap, Uri, Version};
+
+    fn make_req(method: Method, path: &str) -> Request {
+        Request::new(
+            method,
+            Uri::parse(path).unwrap(),
+            Version::Http11,
+            HeaderMap::new(),
+        )
+    }
+
+    fn resp_body(r: Response) -> String {
+        match r.into_parts().3 {
+            Body::Bytes(b) => String::from_utf8(b).unwrap(),
+            Body::Static(b) => String::from_utf8(b.to_vec()).unwrap(),
+            Body::Empty => String::new(),
+            _ => panic!("unexpected body"),
+        }
+    }
+
+    #[test]
+    fn into_response_handlers_and_any_route() {
+        let mut r = Router::new();
+        r.get("/str", |_| "hello").unwrap();
+        r.get("/tuple", |_| (StatusCode::CREATED, "made")).unwrap();
+        r.get(
+            "/try/:n",
+            |req| -> std::result::Result<Response, Response> {
+                let n: u32 = req
+                    .param("n")
+                    .unwrap_or("")
+                    .parse()
+                    .map_err(|_| Response::bad_request("invalid number"))?;
+                Ok(Response::ok().text(format!("n={n}")))
+            },
+        )
+        .unwrap();
+        r.any("/echo", |req| req.method().as_str().to_owned())
+            .unwrap();
+
+        let res = r.handle_in_memory(make_req(Method::Get, "/str"));
+        assert_eq!(res.status_code(), StatusCode::OK);
+        assert_eq!(resp_body(res), "hello");
+
+        let res = r.handle_in_memory(make_req(Method::Get, "/tuple"));
+        assert_eq!(res.status_code(), StatusCode::CREATED);
+        assert_eq!(resp_body(res), "made");
+
+        let ok = r.handle_in_memory(make_req(Method::Get, "/try/7"));
+        assert_eq!(ok.status_code(), StatusCode::OK);
+        assert_eq!(resp_body(ok), "n=7");
+
+        let bad = r.handle_in_memory(make_req(Method::Get, "/try/abc"));
+        assert_eq!(bad.status_code(), StatusCode::BAD_REQUEST);
+
+        for m in [Method::Get, Method::Post, Method::Put, Method::Delete] {
+            let expected = m.as_str().to_owned();
+            let res = r.handle_in_memory(make_req(m, "/echo"));
+            assert_eq!(res.status_code(), StatusCode::OK);
+            assert_eq!(resp_body(res), expected);
+        }
+    }
+
+    #[test]
+    fn async_handler_supports_into_response_result() {
+        let mut r = Router::new();
+        r.get_async("/async/:id", |req| async move {
+            let id = req.param("id").unwrap_or("").to_owned();
+            if id == "bad" {
+                Err((StatusCode::BAD_REQUEST, "nope"))
+            } else {
+                Ok(format!("ok:{id}"))
+            }
+        })
+        .unwrap();
+
+        let ok = r.handle_in_memory(make_req(Method::Get, "/async/alice%20smith"));
+        assert_eq!(ok.status_code(), StatusCode::OK);
+        assert_eq!(resp_body(ok), "ok:alice smith");
+
+        let err = r.handle_in_memory(make_req(Method::Get, "/async/bad"));
+        assert_eq!(err.status_code(), StatusCode::BAD_REQUEST);
+        assert_eq!(resp_body(err), "nope");
+    }
+
+    #[test]
+    fn scoped_middleware_applies_only_to_group() {
+        let mut r = Router::new();
+        r.get("/public", |_| "pub").unwrap();
+        r.scope("/admin", |sub| {
+            sub.use_middleware(|req, next: Next<'_>| next.run(req).set_header("X-Scope", "admin"));
+            sub.get("/dash", |_| "secret")?;
+            Ok(())
+        })
+        .unwrap();
+
+        let pub_resp = r.handle_in_memory(make_req(Method::Get, "/public"));
+        assert_eq!(pub_resp.headers().get("x-scope"), None);
+
+        let adm_resp = r.handle_in_memory(make_req(Method::Get, "/admin/dash"));
+        assert_eq!(adm_resp.headers().get("x-scope"), Some("admin"));
+        assert_eq!(resp_body(adm_resp), "secret");
     }
 }

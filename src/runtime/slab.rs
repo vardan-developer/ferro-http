@@ -60,6 +60,7 @@ impl<T> Slab<T> {
         }
     }
 
+    #[allow(dead_code)]
     #[inline]
     pub fn len(&self) -> usize {
         self.len
@@ -70,6 +71,7 @@ impl<T> Slab<T> {
         self.len == 0
     }
 
+    #[allow(dead_code)]
     #[inline]
     pub fn capacity_slots(&self) -> usize {
         self.slots.len()

@@ -41,7 +41,8 @@ impl ProtocolCodec for Http1Codec {
         self.body_framing = Framing::None;
         self.body_remaining = 0;
         self.active_max_body = self.limits.max_body_bytes;
-        self.chunked_decoder.set_max_body_bytes(self.active_max_body);
+        self.chunked_decoder
+            .set_max_body_bytes(self.active_max_body);
     }
 
     fn decode_head(&mut self, buf: &[u8]) -> HeadDecode {
@@ -52,7 +53,8 @@ impl ProtocolCodec for Http1Codec {
         self.body_framing = framing;
         self.active_max_body = max_body_override.unwrap_or(self.limits.max_body_bytes);
         self.chunked_decoder.reset();
-        self.chunked_decoder.set_max_body_bytes(self.active_max_body);
+        self.chunked_decoder
+            .set_max_body_bytes(self.active_max_body);
         self.body_remaining = match framing {
             Framing::ContentLength(n) => n.min(usize::MAX as u64) as usize,
             _ => 0,

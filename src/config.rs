@@ -247,9 +247,7 @@ impl ServerConfig {
             return Err(Error::Config("pbuf_size must be >= 1024".into()));
         }
         if self.http3 && self.tls.is_none() {
-            return Err(Error::Config(
-                "http3 requires tls to be configured".into(),
-            ));
+            return Err(Error::Config("http3 requires tls to be configured".into()));
         }
         if self.http3 && self.http3_workers == 0 {
             return Err(Error::Config("http3_workers must be >= 1".into()));

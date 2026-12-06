@@ -2,14 +2,24 @@ use std::future::Future;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+#[cfg(feature = "otlp")]
+use std::sync::Mutex;
 use std::task::{Context, Poll};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+#[cfg(feature = "otlp")]
+use std::time::Duration;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use crate::async_rt::{sleep, spawn, BoxFuture};
+use crate::async_rt::BoxFuture;
+#[cfg(feature = "otlp")]
+use crate::async_rt::{sleep, spawn};
+#[cfg(feature = "otlp")]
 use crate::client::{Client, ClientConfig};
+#[cfg(feature = "otlp")]
 use crate::error::Result as FerroResult;
-use crate::http::{JsonObject, JsonValue, Method, Request, Response};
+#[cfg(feature = "otlp")]
+use crate::http::JsonObject;
+use crate::http::{JsonValue, Method, Request, Response};
 use crate::routing::{AsyncNext, Middleware, Next};
 
 struct CatchUnwindFuture(BoxFuture<'static, Response>);
@@ -123,7 +133,13 @@ impl Middleware for RequestLogger {
         let start = Instant::now();
         let res = next.run(req);
         let elapsed_us = start.elapsed().as_micros();
-        eprintln!("{} {} -> {} ({}us)", method, path, res.status_code().as_u16(), elapsed_us);
+        eprintln!(
+            "{} {} -> {} ({}us)",
+            method,
+            path,
+            res.status_code().as_u16(),
+            elapsed_us
+        );
         res
     }
 
@@ -134,7 +150,13 @@ impl Middleware for RequestLogger {
         Box::pin(async move {
             let res = next.run(req).await;
             let elapsed_us = start.elapsed().as_micros();
-            eprintln!("{} {} -> {} ({}us)", method, path, res.status_code().as_u16(), elapsed_us);
+            eprintln!(
+                "{} {} -> {} ({}us)",
+                method,
+                path,
+                res.status_code().as_u16(),
+                elapsed_us
+            );
             res
         })
     }
@@ -318,7 +340,8 @@ impl Middleware for StructuredLogger {
         let start = Instant::now();
         let res = next.run(req);
         let latency_us = start.elapsed().as_micros() as u64;
-        let final_rid = request_id.or_else(|| res.headers().get("x-request-id").map(ToOwned::to_owned));
+        let final_rid =
+            request_id.or_else(|| res.headers().get("x-request-id").map(ToOwned::to_owned));
         let (trace_id, span_id) = match trace {
             Some((t, s)) => (Some(t), Some(s)),
             None => res
@@ -410,7 +433,10 @@ pub struct TraceSpan {
 impl TraceSpan {
     /// Formats this span as a W3C `traceparent` header value (`00-<trace_id>-<span_id>-<flags>`).
     pub fn traceparent(&self) -> String {
-        format!("00-{}-{}-{:02x}", self.trace_id, self.span_id, self.trace_flags)
+        format!(
+            "00-{}-{}-{:02x}",
+            self.trace_id, self.span_id, self.trace_flags
+        )
     }
 }
 
@@ -488,6 +514,7 @@ pub struct ExportedSpan {
     pub end_unix_nanos: u128,
 }
 
+#[cfg(feature = "otlp")]
 struct OtlpInner {
     endpoint: String,
     service_name: String,
@@ -498,15 +525,19 @@ struct OtlpInner {
     queue: Mutex<Vec<ExportedSpan>>,
 }
 
-/// Zero-dependency OpenTelemetry OTLP/HTTP JSON (`v1/traces`) async batch span exporter.
+/// Experimental OpenTelemetry OTLP/HTTP JSON (`v1/traces`) async batch span exporter.
 ///
 /// Batches spans recorded by [`TraceContext::with_otlp_exporter`] and ships them asynchronously
 /// over HTTP/HTTPS (`application/json`) without ever blocking worker threads.
+///
+/// Requires the `otlp` Cargo feature.
+#[cfg(feature = "otlp")]
 #[derive(Clone)]
 pub struct OtlpExporter {
     inner: Arc<OtlpInner>,
 }
 
+#[cfg(feature = "otlp")]
 impl std::fmt::Debug for OtlpExporter {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("OtlpExporter")
@@ -516,6 +547,7 @@ impl std::fmt::Debug for OtlpExporter {
     }
 }
 
+#[cfg(feature = "otlp")]
 impl OtlpExporter {
     /// Creates an OTLP/HTTP exporter targeting `endpoint` (e.g. `"http://127.0.0.1:4318/v1/traces"`)
     /// and spawns a lightweight background flush task (automatically stops once all clones drop).
@@ -598,11 +630,17 @@ impl OtlpExporter {
                 let mut attrs = vec![
                     JsonObject::new()
                         .field("key", "http.request.method")
-                        .field("value", JsonObject::new().field("stringValue", s.method.as_str()))
+                        .field(
+                            "value",
+                            JsonObject::new().field("stringValue", s.method.as_str()),
+                        )
                         .build(),
                     JsonObject::new()
                         .field("key", "url.path")
-                        .field("value", JsonObject::new().field("stringValue", s.path.as_str()))
+                        .field(
+                            "value",
+                            JsonObject::new().field("stringValue", s.path.as_str()),
+                        )
                         .build(),
                     JsonObject::new()
                         .field("key", "http.response.status_code")
@@ -680,6 +718,7 @@ impl OtlpExporter {
     }
 }
 
+#[cfg(feature = "otlp")]
 fn unix_nanos_now() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -692,10 +731,11 @@ fn unix_nanos_now() -> u128 {
 /// Propagates valid incoming `traceparent` trace IDs (or mints a new 128-bit trace ID), creates
 /// a fresh 64-bit `span_id`, stores [`TraceSpan`] in `Request::extensions()`, and sets
 /// `traceparent` (plus echoed `tracestate`) on responses. Integrates automatically with
-/// [`StructuredLogger`] and optional [`OtlpExporter`].
+/// [`StructuredLogger`] (and optional `OtlpExporter` when the `otlp` feature is enabled).
 #[derive(Debug, Clone)]
 pub struct TraceContext {
     sampled_by_default: bool,
+    #[cfg(feature = "otlp")]
     otlp: Option<OtlpExporter>,
 }
 
@@ -709,6 +749,7 @@ impl TraceContext {
     pub fn new() -> Self {
         Self {
             sampled_by_default: true,
+            #[cfg(feature = "otlp")]
             otlp: None,
         }
     }
@@ -719,6 +760,7 @@ impl TraceContext {
     }
 
     /// Attaches an async [`OtlpExporter`] so every sampled span is exported to an OTLP/HTTP collector.
+    #[cfg(feature = "otlp")]
     pub fn with_otlp_exporter(mut self, exporter: OtlpExporter) -> Self {
         self.otlp = Some(exporter);
         self
@@ -761,6 +803,7 @@ impl Middleware for TraceContext {
         let span = self.resolve_span(&req);
         let tp = span.traceparent();
         let ts = span.tracestate.clone();
+        #[cfg(feature = "otlp")]
         let sampled_meta = if self.otlp.is_some() && (span.trace_flags & 1) != 0 {
             Some((
                 span.trace_id.clone(),
@@ -778,6 +821,7 @@ impl Middleware for TraceContext {
         if let Some(state) = ts {
             resp = resp.set_header("tracestate", state);
         }
+        #[cfg(feature = "otlp")]
         if let (Some(exp), Some((trace_id, span_id, parent_id, method, path, start_ns))) =
             (&self.otlp, sampled_meta)
         {
@@ -800,7 +844,9 @@ impl Middleware for TraceContext {
         let span = self.resolve_span(&req);
         let tp = span.traceparent();
         let ts = span.tracestate.clone();
+        #[cfg(feature = "otlp")]
         let otlp = self.otlp.clone();
+        #[cfg(feature = "otlp")]
         let sampled_meta = if otlp.is_some() && (span.trace_flags & 1) != 0 {
             Some((
                 span.trace_id.clone(),
@@ -819,6 +865,7 @@ impl Middleware for TraceContext {
             if let Some(state) = ts {
                 resp = resp.set_header("tracestate", state);
             }
+            #[cfg(feature = "otlp")]
             if let (Some(exp), Some((trace_id, span_id, parent_id, method, path, start_ns))) =
                 (otlp, sampled_meta)
             {

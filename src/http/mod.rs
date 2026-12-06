@@ -26,7 +26,7 @@ pub use multipart::{
     MultipartField, MultipartPartHeader, MultipartSink, StreamingMultipartParser,
 };
 pub use request::{Extensions, PathParams, Request};
-pub use response::Response;
+pub use response::{IntoResponse, Response};
 pub use sse::{sse_channel, SseEvent, SseSendError, SseSendFuture, SseSender, SseStream};
 pub use status::StatusCode;
 pub use uri::{percent_decode, TargetForm, Uri};

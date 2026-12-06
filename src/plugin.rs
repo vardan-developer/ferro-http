@@ -15,7 +15,7 @@ use crate::async_rt::BoxFuture;
 use crate::config::ServerConfig;
 use crate::error::{Error, Result};
 use crate::handlers::{ReverseProxy, StaticFiles};
-use crate::http::{JsonObject, JsonValue, Method, Request, Response, StatusCode};
+use crate::http::{IntoResponse, JsonObject, JsonValue, Method, Request, Response, StatusCode};
 use crate::protocol::ws::{WsAccept, WsConn, WsMessage};
 use crate::routing::{AsyncNext, BodySink, Handler, Middleware, Router};
 use crate::runtime::App;
@@ -227,8 +227,9 @@ impl LifecycleContext {
 pub(crate) type StartHook = Box<dyn FnOnce(&LifecycleContext) -> Result<()> + Send + 'static>;
 pub(crate) type ReadyHook = Box<dyn FnOnce(&LifecycleContext) + Send + 'static>;
 pub(crate) type ShutdownHook = Box<dyn FnOnce(&LifecycleContext) + Send + 'static>;
-pub(crate) type BackgroundServiceFactory =
-    Box<dyn FnOnce(Arc<ServiceRegistry>, ShutdownSignal) -> BoxFuture<'static, ()> + Send + 'static>;
+pub(crate) type BackgroundServiceFactory = Box<
+    dyn FnOnce(Arc<ServiceRegistry>, ShutdownSignal) -> BoxFuture<'static, ()> + Send + 'static,
+>;
 
 pub(crate) struct RegisteredBgService {
     pub(crate) name: String,
@@ -477,12 +478,11 @@ impl<'a> PluginContext<'a> {
         Ok(self)
     }
 
-    pub fn route(
-        &mut self,
-        method: Method,
-        path: &str,
-        handler: impl Fn(Request) -> Response + Send + Sync + 'static,
-    ) -> Result<&mut Self> {
+    pub fn route<F, R>(&mut self, method: Method, path: &str, handler: F) -> Result<&mut Self>
+    where
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
+    {
         self.app.route(method, path, handler)?;
         Ok(self)
     }
@@ -497,98 +497,113 @@ impl<'a> PluginContext<'a> {
         Ok(self)
     }
 
-    pub fn get(
-        &mut self,
-        path: &str,
-        handler: impl Fn(Request) -> Response + Send + Sync + 'static,
-    ) -> Result<&mut Self> {
+    pub fn any<F, R>(&mut self, path: &str, handler: F) -> Result<&mut Self>
+    where
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
+    {
+        self.app.any(path, handler)?;
+        Ok(self)
+    }
+
+    pub fn get<F, R>(&mut self, path: &str, handler: F) -> Result<&mut Self>
+    where
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
+    {
         self.app.get(path, handler)?;
         Ok(self)
     }
 
-    pub fn post(
-        &mut self,
-        path: &str,
-        handler: impl Fn(Request) -> Response + Send + Sync + 'static,
-    ) -> Result<&mut Self> {
+    pub fn post<F, R>(&mut self, path: &str, handler: F) -> Result<&mut Self>
+    where
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
+    {
         self.app.post(path, handler)?;
         Ok(self)
     }
 
-    pub fn put(
-        &mut self,
-        path: &str,
-        handler: impl Fn(Request) -> Response + Send + Sync + 'static,
-    ) -> Result<&mut Self> {
+    pub fn put<F, R>(&mut self, path: &str, handler: F) -> Result<&mut Self>
+    where
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
+    {
         self.app.put(path, handler)?;
         Ok(self)
     }
 
-    pub fn patch(
-        &mut self,
-        path: &str,
-        handler: impl Fn(Request) -> Response + Send + Sync + 'static,
-    ) -> Result<&mut Self> {
+    pub fn patch<F, R>(&mut self, path: &str, handler: F) -> Result<&mut Self>
+    where
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
+    {
         self.app.patch(path, handler)?;
         Ok(self)
     }
 
-    pub fn delete(
-        &mut self,
-        path: &str,
-        handler: impl Fn(Request) -> Response + Send + Sync + 'static,
-    ) -> Result<&mut Self> {
+    pub fn delete<F, R>(&mut self, path: &str, handler: F) -> Result<&mut Self>
+    where
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
+    {
         self.app.delete(path, handler)?;
         Ok(self)
     }
 
-    pub fn get_async<F, Fut>(&mut self, path: &str, f: F) -> Result<&mut Self>
+    pub fn get_async<F, Fut, R>(&mut self, path: &str, f: F) -> Result<&mut Self>
     where
         F: Fn(Request) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Response> + Send + 'static,
+        Fut: Future<Output = R> + Send + 'static,
+        R: IntoResponse,
     {
         self.app.get_async(path, f)?;
         Ok(self)
     }
 
-    pub fn post_async<F, Fut>(&mut self, path: &str, f: F) -> Result<&mut Self>
+    pub fn post_async<F, Fut, R>(&mut self, path: &str, f: F) -> Result<&mut Self>
     where
         F: Fn(Request) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Response> + Send + 'static,
+        Fut: Future<Output = R> + Send + 'static,
+        R: IntoResponse,
     {
         self.app.post_async(path, f)?;
         Ok(self)
     }
 
-    pub fn put_async<F, Fut>(&mut self, path: &str, f: F) -> Result<&mut Self>
+    pub fn put_async<F, Fut, R>(&mut self, path: &str, f: F) -> Result<&mut Self>
     where
         F: Fn(Request) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Response> + Send + 'static,
+        Fut: Future<Output = R> + Send + 'static,
+        R: IntoResponse,
     {
         self.app.put_async(path, f)?;
         Ok(self)
     }
 
-    pub fn delete_async<F, Fut>(&mut self, path: &str, f: F) -> Result<&mut Self>
+    pub fn delete_async<F, Fut, R>(&mut self, path: &str, f: F) -> Result<&mut Self>
     where
         F: Fn(Request) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Response> + Send + 'static,
+        Fut: Future<Output = R> + Send + 'static,
+        R: IntoResponse,
     {
         self.app.delete_async(path, f)?;
         Ok(self)
     }
 
-    pub fn get_blocking<F>(&mut self, path: &str, f: F) -> Result<&mut Self>
+    pub fn get_blocking<F, R>(&mut self, path: &str, f: F) -> Result<&mut Self>
     where
-        F: Fn(Request) -> Response + Send + Sync + 'static,
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
     {
         self.app.get_blocking(path, f)?;
         Ok(self)
     }
 
-    pub fn post_blocking<F>(&mut self, path: &str, f: F) -> Result<&mut Self>
+    pub fn post_blocking<F, R>(&mut self, path: &str, f: F) -> Result<&mut Self>
     where
-        F: Fn(Request) -> Response + Send + Sync + 'static,
+        F: Fn(Request) -> R + Send + Sync + 'static,
+        R: IntoResponse,
     {
         self.app.post_blocking(path, f)?;
         Ok(self)

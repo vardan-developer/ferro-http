@@ -14,16 +14,16 @@ use crate::platform::io_uring::{
 };
 #[cfg(target_os = "macos")]
 use crate::platform::kqueue::{kevent, Kqueue};
-#[cfg(target_os = "linux")]
-use crate::platform::sys::{epoll_event, ECANCELED, EPOLLET, EPOLLIN, POLLIN};
 use crate::platform::sys::{
     accept_nonblocking, close, last_os_error, peer_addr, send_best_effort, WakeFd, EAGAIN, EINTR,
     EMFILE, ENFILE,
 };
+#[cfg(target_os = "linux")]
+use crate::platform::sys::{epoll_event, ECANCELED, EPOLLET, EPOLLIN, POLLIN};
 use crate::platform::ActiveBackend;
+use crate::runtime::pool::Pool;
 #[cfg(target_os = "linux")]
 use crate::runtime::pool::MSG_TAG_HANDOFF_FD;
-use crate::runtime::pool::Pool;
 
 const REFUSAL_503: &[u8] = b"HTTP/1.1 503 Service Unavailable\r\n\
 Content-Type: text/plain\r\n\
@@ -363,12 +363,7 @@ fn run_kqueue_acceptor(
     drop(listen_fd);
 }
 
-fn drain_accept_loop(
-    lfd: RawFd,
-    pool: &Pool,
-    config: &ServerConfig,
-    exhausted_logged: &mut bool,
-) {
+fn drain_accept_loop(lfd: RawFd, pool: &Pool, config: &ServerConfig, exhausted_logged: &mut bool) {
     loop {
         let client_fd = accept_nonblocking(lfd);
         if client_fd >= 0 {

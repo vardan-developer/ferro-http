@@ -61,9 +61,7 @@ impl ParsedUrl {
             Some(i) => &rest[..i],
             None => rest,
         };
-        let auth_end = rest_no_frag
-            .find(['/', '?'])
-            .unwrap_or(rest_no_frag.len());
+        let auth_end = rest_no_frag.find(['/', '?']).unwrap_or(rest_no_frag.len());
         let authority = &rest_no_frag[..auth_end];
         if authority.is_empty() {
             return Err(Error::Config(format!("missing host in URL: '{raw}'")));
@@ -145,11 +143,7 @@ impl ParsedUrl {
         let path_and_query = if loc.starts_with('/') {
             loc.to_owned()
         } else {
-            let base_path = self
-                .path_and_query
-                .split('?')
-                .next()
-                .unwrap_or("/");
+            let base_path = self.path_and_query.split('?').next().unwrap_or("/");
             let dir_end = base_path.rfind('/').map(|i| i + 1).unwrap_or(1);
             format!("{}{}", &base_path[..dir_end], loc)
         };
@@ -357,11 +351,7 @@ impl Client {
 
     /// Returns the total number of live multiplexed HTTP/2 connections currently held in the pool.
     pub fn h2_pool_size(&self) -> usize {
-        let mut map = self
-            .inner
-            .h2_pool
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut map = self.inner.h2_pool.lock().unwrap_or_else(|e| e.into_inner());
         let mut total = 0usize;
         for list in map.values_mut() {
             list.retain(H2MuxClient::is_reusable);
@@ -521,11 +511,7 @@ impl Client {
     }
 
     fn find_pooled_h2_mux(&self, key: &PoolKey) -> Option<H2MuxClient> {
-        let mut map = self
-            .inner
-            .h2_pool
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut map = self.inner.h2_pool.lock().unwrap_or_else(|e| e.into_inner());
         let list = map.get_mut(key)?;
         list.retain(H2MuxClient::is_reusable);
         list.iter()
@@ -539,11 +525,7 @@ impl Client {
         if cap == 0 || !mux.is_reusable() {
             return;
         }
-        let mut map = self
-            .inner
-            .h2_pool
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut map = self.inner.h2_pool.lock().unwrap_or_else(|e| e.into_inner());
         let list = map.entry(key).or_default();
         list.retain(H2MuxClient::is_reusable);
         if list.len() < cap {
@@ -613,11 +595,7 @@ impl Client {
     }
 
     fn take_pooled_h3(&self, key: &H3PoolKey) -> Option<H3Client> {
-        let mut map = self
-            .inner
-            .h3_pool
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut map = self.inner.h3_pool.lock().unwrap_or_else(|e| e.into_inner());
         let list = map.get_mut(key)?;
         while let Some(entry) = list.pop() {
             if entry.idle_since.elapsed() > IDLE_POOL_TTL {
@@ -633,11 +611,7 @@ impl Client {
         if cap == 0 {
             return;
         }
-        let mut map = self
-            .inner
-            .h3_pool
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut map = self.inner.h3_pool.lock().unwrap_or_else(|e| e.into_inner());
         let list = map.entry(key).or_default();
         list.retain(|e| e.idle_since.elapsed() <= IDLE_POOL_TTL);
         if list.len() < cap {
@@ -739,7 +713,10 @@ impl Client {
             if !(200..300).contains(&status.as_u16()) {
                 return Err(Error::Io(io::Error::new(
                     io::ErrorKind::ConnectionRefused,
-                    format!("HTTP proxy CONNECT rejected with status {}", status.as_u16()),
+                    format!(
+                        "HTTP proxy CONNECT rejected with status {}",
+                        status.as_u16()
+                    ),
                 )));
             }
         }
@@ -1348,7 +1325,8 @@ impl ClientRequest {
                 }
                 RequestTarget::Url(ref raw_url) => {
                     let url = ParsedUrl::parse(raw_url)?;
-                    let mut req_headers = Self::headers_with_cookies(&self.client, &self.headers, &url);
+                    let mut req_headers =
+                        Self::headers_with_cookies(&self.client, &self.headers, &url);
                     let target_uri = if let Some(ref p) = proxy {
                         if url.scheme == Scheme::Http {
                             if let Some(ref auth) = p.basic_auth {
@@ -2378,7 +2356,10 @@ fn build_streaming_response(
         (StreamFraming::CloseDelimited, None, false)
     };
 
-    let done_now = matches!(framing, StreamFraming::Done | StreamFraming::ContentLength(0));
+    let done_now = matches!(
+        framing,
+        StreamFraming::Done | StreamFraming::ContentLength(0)
+    );
     let mut resp = StreamingClientResponse {
         status,
         headers,
@@ -2392,7 +2373,11 @@ fn build_streaming_response(
             keep_alive,
             buf: leftover,
             pos: 0,
-            framing: if done_now { StreamFraming::Done } else { framing },
+            framing: if done_now {
+                StreamFraming::Done
+            } else {
+                framing
+            },
             deadline,
         },
     };

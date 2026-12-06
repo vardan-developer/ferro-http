@@ -59,7 +59,11 @@ fn read_one_response(stream: &mut TcpStream, is_head: bool) -> RawResponse {
             break pos + 4;
         }
         let n = read_retry(stream, &mut tmp);
-        assert!(n > 0, "EOF before response headers; got {:?}", String::from_utf8_lossy(&buf));
+        assert!(
+            n > 0,
+            "EOF before response headers; got {:?}",
+            String::from_utf8_lossy(&buf)
+        );
         buf.extend_from_slice(&tmp[..n]);
     };
 
@@ -80,9 +84,9 @@ fn read_one_response(stream: &mut TcpStream, is_head: bool) -> RawResponse {
     }
 
     let mut rest = buf[head_end..].to_vec();
-    let is_chunked = headers
-        .iter()
-        .any(|(k, v)| k.eq_ignore_ascii_case("transfer-encoding") && v.eq_ignore_ascii_case("chunked"));
+    let is_chunked = headers.iter().any(|(k, v)| {
+        k.eq_ignore_ascii_case("transfer-encoding") && v.eq_ignore_ascii_case("chunked")
+    });
     let content_length = headers
         .iter()
         .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
@@ -158,11 +162,8 @@ struct TempDocroot {
 
 impl TempDocroot {
     fn create(tag: &str) -> Self {
-        let base = std::env::temp_dir().join(format!(
-            "ferro_http_test_{}_{}",
-            std::process::id(),
-            tag
-        ));
+        let base =
+            std::env::temp_dir().join(format!("ferro_http_test_{}_{}", std::process::id(), tag));
         let dir = base.join("www");
         let outside = base.join("secret.txt");
         let _ = fs::remove_dir_all(&base);
@@ -258,7 +259,12 @@ fn start_test_app(backend: Backend, docroot: &PathBuf) -> ServerHandle {
             .unwrap_or_default();
         let sid = req.cookie("sid").unwrap_or("none").to_owned();
         Response::ok()
-            .set_cookie(SetCookie::new("resp", "1").path("/").http_only(true).same_site(SameSite::Lax))
+            .set_cookie(
+                SetCookie::new("resp", "1")
+                    .path("/")
+                    .http_only(true)
+                    .same_site(SameSite::Lax),
+            )
             .text(format!("peer={peer};client={client};sid={sid}"))
     })
     .unwrap();
@@ -354,13 +360,19 @@ fn run_conformance_suite(backend: Backend, tag: &str) {
     let addr = handle.addr();
 
     // 1. Core methods: GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, custom PURGE.
-    let r = send_and_read(addr, b"GET /users/42?role=admin HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let r = send_and_read(
+        addr,
+        b"GET /users/42?role=admin HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    );
     assert_eq!(r.status, 200);
     assert_eq!(r.body, br#"{"id":"42","role":"admin"}"#);
     assert!(r.header("date").is_some());
     assert!(r.header("server").is_some());
 
-    let r = send_and_read(addr, b"HEAD /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let r = send_and_read(
+        addr,
+        b"HEAD /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    );
     assert_eq!(r.status, 200);
     assert_eq!(r.header("content-length"), Some("2"));
     assert!(r.body.is_empty());
@@ -386,21 +398,33 @@ fn run_conformance_suite(backend: Backend, tag: &str) {
     assert_eq!(r.status, 200);
     assert_eq!(r.body, b"patch:7:bar");
 
-    let r = send_and_read(addr, b"DELETE /items/7 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let r = send_and_read(
+        addr,
+        b"DELETE /items/7 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    );
     assert_eq!(r.status, 204);
     assert!(r.header("content-length").is_none());
 
-    let r = send_and_read(addr, b"PURGE /cache HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let r = send_and_read(
+        addr,
+        b"PURGE /cache HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    );
     assert_eq!(r.status, 200);
     assert_eq!(r.body, b"purged");
 
-    let r = send_and_read(addr, b"OPTIONS * HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let r = send_and_read(
+        addr,
+        b"OPTIONS * HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    );
     assert_eq!(r.status, 204);
     let allow = r.header("allow").unwrap();
     assert!(allow.contains("GET") && allow.contains("POST") && allow.contains("PURGE"));
 
     // 405 Method Not Allowed includes accurate Allow header.
-    let r = send_and_read(addr, b"DELETE /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let r = send_and_read(
+        addr,
+        b"DELETE /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    );
     assert_eq!(r.status, 405);
     assert!(r.header("allow").unwrap().contains("GET"));
 
@@ -415,7 +439,10 @@ fn run_conformance_suite(backend: Backend, tag: &str) {
     assert_eq!(r.header("x-echo-trailer"), Some("ok99"));
 
     // 3. Chunked streaming response on HTTP/1.1 AND close-delimited fallback on HTTP/1.0.
-    let r = send_and_read(addr, b"GET /stream HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let r = send_and_read(
+        addr,
+        b"GET /stream HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    );
     assert_eq!(r.status, 200);
     assert_eq!(r.header("transfer-encoding"), Some("chunked"));
     assert_eq!(r.body, b"part-1;part-2;part-3;part-4;");
@@ -435,7 +462,9 @@ fn run_conformance_suite(backend: Backend, tag: &str) {
         .unwrap();
         let mut interim = [0u8; 64];
         let n = s.read(&mut interim).unwrap();
-        assert!(std::str::from_utf8(&interim[..n]).unwrap().starts_with("HTTP/1.1 100 Continue"));
+        assert!(std::str::from_utf8(&interim[..n])
+            .unwrap()
+            .starts_with("HTTP/1.1 100 Continue"));
         s.write_all(b"ping").unwrap();
         let final_r = read_one_response(&mut s, false);
         assert_eq!(final_r.status, 201);
@@ -475,7 +504,10 @@ fn run_conformance_suite(backend: Backend, tag: &str) {
         assert_eq!(text.matches("HTTP/1.1 ").count(), 3, "got: {text}");
         assert!(text.contains("HTTP/1.1 201 Created"));
     }
-    let r = send_and_read(addr, b"GET /health HTTP/1.0\r\nConnection: keep-alive\r\n\r\n");
+    let r = send_and_read(
+        addr,
+        b"GET /health HTTP/1.0\r\nConnection: keep-alive\r\n\r\n",
+    );
     assert_eq!(r.status, 200);
     assert_eq!(r.header("connection"), Some("keep-alive"));
 
@@ -509,7 +541,10 @@ fn run_conformance_suite(backend: Backend, tag: &str) {
     assert_eq!(send_and_read(addr, many_headers.as_bytes()).status, 431);
 
     // 7. Static files: index.html, traversal blocked, ETag 304, If-Match 412, Range 206/416, 1 MiB sendfile.
-    let r = send_and_read(addr, b"GET /static/ HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let r = send_and_read(
+        addr,
+        b"GET /static/ HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    );
     assert_eq!(r.status, 200);
     assert_eq!(r.body, b"<html>hello ferro</html>\n");
     let etag = r.header("etag").unwrap().to_owned();
@@ -560,10 +595,15 @@ fn run_conformance_suite(backend: Backend, tag: &str) {
     );
     assert_eq!(r.status, 200);
     assert_eq!(r.body.len(), 1024 * 1024);
-    assert!(r.body.iter().enumerate().all(|(i, &b)| b == (i % 251) as u8));
+    assert!(r
+        .body
+        .iter()
+        .enumerate()
+        .all(|(i, &b)| b == (i % 251) as u8));
 
     // 8. Lingering close: oversized request with trailing unread bytes still delivers 413 cleanly (no RST loss).
-    let mut big_bad = b"POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 999999\r\n\r\n".to_vec();
+    let mut big_bad =
+        b"POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 999999\r\n\r\n".to_vec();
     big_bad.extend_from_slice(&vec![b'x'; 8192]);
     let r = send_and_read(addr, &big_bad);
     assert_eq!(r.status, 413);
@@ -584,7 +624,10 @@ fn run_conformance_suite(backend: Backend, tag: &str) {
     }
     std::thread::sleep(Duration::from_millis(10));
     let fast_start = Instant::now();
-    let hr = send_and_read(addr, b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let hr = send_and_read(
+        addr,
+        b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    );
     assert_eq!(hr.status, 200);
     assert!(
         fast_start.elapsed() < Duration::from_millis(30),
@@ -630,13 +673,18 @@ fn run_conformance_suite(backend: Backend, tag: &str) {
     {
         let mut s = TcpStream::connect(addr).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-        s.write_all(b"GET /stream-trailers HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
-            .unwrap();
+        s.write_all(
+            b"GET /stream-trailers HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .unwrap();
         let mut raw = Vec::new();
         s.read_to_end(&mut raw).unwrap();
         let text = String::from_utf8(raw).unwrap();
         assert!(text.contains("Transfer-Encoding: chunked\r\n"));
-        assert!(text.contains("streamed-payload\r\n0\r\nX-Stream-Digest: ok42\r\n\r\n"), "got: {text}");
+        assert!(
+            text.contains("streamed-payload\r\n0\r\nX-Stream-Digest: ok42\r\n\r\n"),
+            "got: {text}"
+        );
     }
 
     // 13. Phase 1: Streaming large upload (2 MiB > 64 KiB global limit) + early 401 reject on Expect: 100-continue.
@@ -670,7 +718,10 @@ fn run_conformance_suite(backend: Backend, tag: &str) {
         b"GET /static/index.html HTTP/1.1\r\nHost: localhost\r\nRange: bytes=0-5, 18-24\r\nConnection: close\r\n\r\n",
     );
     assert_eq!(r.status, 206);
-    assert!(r.header("content-type").unwrap().starts_with("multipart/byteranges; boundary="));
+    assert!(r
+        .header("content-type")
+        .unwrap()
+        .starts_with("multipart/byteranges; boundary="));
     let body_text = String::from_utf8(r.body).unwrap();
     assert!(body_text.contains("Content-Range: bytes 0-5/25"));
     assert!(body_text.contains("Content-Range: bytes 18-24/25"));
@@ -687,7 +738,11 @@ fn run_conformance_suite(backend: Backend, tag: &str) {
     assert_eq!(r2.status, 200);
     assert_eq!(r2.body, b"<html>hello ferro</html>\n");
     assert_eq!(
-        send_and_read(addr, b"GET /cached/escape.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").status,
+        send_and_read(
+            addr,
+            b"GET /cached/escape.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        )
+        .status,
         404
     );
 
@@ -701,7 +756,11 @@ fn run_conformance_suite(backend: Backend, tag: &str) {
         assert_eq!(r.header("content-encoding"), Some(enc));
         assert_eq!(r.header("vary"), Some("Accept-Encoding"));
         assert_eq!(r.header("etag"), Some("W/\"strong-etag\""));
-        assert!(r.body.len() < 120, "{enc} did not compress effectively: {} bytes", r.body.len());
+        assert!(
+            r.body.len() < 120,
+            "{enc} did not compress effectively: {} bytes",
+            r.body.len()
+        );
     }
 
     handle.shutdown();
@@ -774,12 +833,18 @@ fn ipv6_dual_stack_slowloris_and_per_ip_limit() {
     let port = handle.addr().port();
 
     let v6_addr = SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), port);
-    let r6 = send_and_read(v6_addr, b"GET /ip HTTP/1.1\r\nHost: [::1]\r\nConnection: close\r\n\r\n");
+    let r6 = send_and_read(
+        v6_addr,
+        b"GET /ip HTTP/1.1\r\nHost: [::1]\r\nConnection: close\r\n\r\n",
+    );
     assert_eq!(r6.status, 200);
     assert_eq!(r6.body, b"::1");
 
     let v4_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
-    let r4 = send_and_read(v4_addr, b"GET /ip HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+    let r4 = send_and_read(
+        v4_addr,
+        b"GET /ip HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+    );
     assert_eq!(r4.status, 200);
     assert_eq!(r4.body, b"127.0.0.1");
     handle.shutdown();
@@ -794,8 +859,10 @@ fn ipv6_dual_stack_slowloris_and_per_ip_limit() {
     cfg.timeouts.read_body_or_write = Duration::from_secs(5);
     cfg.timeouts.request_total = Duration::from_millis(250);
     let mut app = App::with_config(cfg);
-    app.post("/slow", |req| Response::ok().bytes(req.body_bytes().to_vec()))
-        .unwrap();
+    app.post("/slow", |req| {
+        Response::ok().bytes(req.body_bytes().to_vec())
+    })
+    .unwrap();
     let handle = app.start_background().unwrap();
     {
         let mut s = TcpStream::connect(handle.addr()).unwrap();
@@ -860,7 +927,9 @@ fn pipelining_16_deep_and_partial_tail() {
     s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
     let mut batch = Vec::new();
     for i in 0..16 {
-        batch.extend_from_slice(format!("GET /p/{i} HTTP/1.1\r\nHost: localhost\r\n\r\n").as_bytes());
+        batch.extend_from_slice(
+            format!("GET /p/{i} HTTP/1.1\r\nHost: localhost\r\n\r\n").as_bytes(),
+        );
     }
     // Append partial 17th request right after the 16 complete pipelined requests.
     batch.extend_from_slice(b"GET /p/16 HTTP/1.1\r\nHost: loca");
@@ -871,7 +940,11 @@ fn pipelining_16_deep_and_partial_tail() {
     let mut parsed_bodies = Vec::new();
     while parsed_bodies.len() < 16 {
         let n = read_retry(&mut s, &mut tmp);
-        assert!(n > 0, "unexpected EOF after {} responses", parsed_bodies.len());
+        assert!(
+            n > 0,
+            "unexpected EOF after {} responses",
+            parsed_bodies.len()
+        );
         rx.extend_from_slice(&tmp[..n]);
         while let Some(head_pos) = find_subslice(&rx, b"\r\n\r\n") {
             let head_end = head_pos + 4;

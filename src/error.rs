@@ -19,7 +19,9 @@ impl fmt::Display for Error {
             Error::Io(e) => write!(f, "i/o error: {e}"),
             Error::Config(msg) => write!(f, "config error: {msg}"),
             Error::Tls(msg) => write!(f, "tls error: {msg}"),
-            Error::Protocol { status, message } => write!(f, "protocol error ({status}): {message}"),
+            Error::Protocol { status, message } => {
+                write!(f, "protocol error ({status}): {message}")
+            }
             Error::RouteConflict(msg) => write!(f, "route conflict: {msg}"),
             Error::UnsupportedPlatform(msg) => write!(f, "unsupported platform: {msg}"),
         }

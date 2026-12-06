@@ -117,9 +117,7 @@ impl ParsedWsUrl {
             Some(i) => &rest[..i],
             None => rest,
         };
-        let auth_end = rest_no_frag
-            .find(['/', '?'])
-            .unwrap_or(rest_no_frag.len());
+        let auth_end = rest_no_frag.find(['/', '?']).unwrap_or(rest_no_frag.len());
         let authority = &rest_no_frag[..auth_end];
         if authority.is_empty() {
             return Err(Error::Config(format!("missing host in URL: '{raw}'")));
@@ -216,14 +214,16 @@ impl WsTransport {
                 }
                 Ok(n)
             }
-            Self::Http2 { conn, stream_id } => match conn.read_stream_data(*stream_id, deadline).await? {
-                Some(chunk) => {
-                    let len = chunk.len();
-                    dst.extend_from_slice(&chunk);
-                    Ok(len)
+            Self::Http2 { conn, stream_id } => {
+                match conn.read_stream_data(*stream_id, deadline).await? {
+                    Some(chunk) => {
+                        let len = chunk.len();
+                        dst.extend_from_slice(&chunk);
+                        Ok(len)
+                    }
+                    None => Ok(0),
                 }
-                None => Ok(0),
-            },
+            }
         }
     }
 }
@@ -467,7 +467,9 @@ impl WsClient {
                 break pos;
             }
             if buf.len() >= MAX_WS_HANDSHAKE_BYTES {
-                return Err(Error::Config("WebSocket handshake response too large".into()));
+                return Err(Error::Config(
+                    "WebSocket handshake response too large".into(),
+                ));
             }
             let n = stream.read(&mut tmp, deadline).await?;
             if n == 0 {
@@ -507,12 +509,14 @@ impl WsClient {
             headers.append(name.trim(), value.trim());
         }
 
-        let upgrade_ok = headers
-            .get_all("upgrade")
-            .any(|v| v.split(',').any(|t| t.trim().eq_ignore_ascii_case("websocket")));
-        let conn_ok = headers
-            .get_all("connection")
-            .any(|v| v.split(',').any(|t| t.trim().eq_ignore_ascii_case("upgrade")));
+        let upgrade_ok = headers.get_all("upgrade").any(|v| {
+            v.split(',')
+                .any(|t| t.trim().eq_ignore_ascii_case("websocket"))
+        });
+        let conn_ok = headers.get_all("connection").any(|v| {
+            v.split(',')
+                .any(|t| t.trim().eq_ignore_ascii_case("upgrade"))
+        });
         let accept_ok = headers
             .get("sec-websocket-accept")
             .is_some_and(|v| v.trim() == expected_accept);

@@ -134,9 +134,12 @@ impl RateLimiter {
             tokens: self.inner.burst,
             last_refill: now,
         });
-        let elapsed = now.saturating_duration_since(bucket.last_refill).as_secs_f64();
+        let elapsed = now
+            .saturating_duration_since(bucket.last_refill)
+            .as_secs_f64();
         if elapsed > 0.0 {
-            bucket.tokens = (bucket.tokens + elapsed * self.inner.rate_per_sec).min(self.inner.burst);
+            bucket.tokens =
+                (bucket.tokens + elapsed * self.inner.rate_per_sec).min(self.inner.burst);
             bucket.last_refill = now;
         }
 

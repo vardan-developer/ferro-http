@@ -141,7 +141,13 @@ impl Compression {
     }
 
     pub fn compress_bytes(&self, enc: Encoding, input: &[u8]) -> Option<Vec<u8>> {
-        backend::compress(enc, input, self.zstd_level, self.brotli_quality, self.gzip_level)
+        backend::compress(
+            enc,
+            input,
+            self.zstd_level,
+            self.brotli_quality,
+            self.gzip_level,
+        )
     }
 
     pub fn available_encodings(&self) -> Vec<Encoding> {
@@ -376,7 +382,12 @@ fn append_vary(headers: &mut crate::http::HeaderMap, token: &str) {
 }
 
 fn is_compressible_type(ct: &str) -> bool {
-    let mime = ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    let mime = ct
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
     mime.starts_with("text/")
         || matches!(
             mime.as_str(),
@@ -455,15 +466,8 @@ mod backend {
     }
 
     type BrotliBoundFn = unsafe extern "C" fn(usize) -> usize;
-    type BrotliCompressFn = unsafe extern "C" fn(
-        c_int,
-        c_int,
-        c_int,
-        usize,
-        *const u8,
-        *mut usize,
-        *mut u8,
-    ) -> c_int;
+    type BrotliCompressFn =
+        unsafe extern "C" fn(c_int, c_int, c_int, usize, *const u8, *mut usize, *mut u8) -> c_int;
     type BrotliDecCreateFn =
         unsafe extern "C" fn(*const c_void, *const c_void, *mut c_void) -> *mut c_void;
     type BrotliDecDestroyFn = unsafe extern "C" fn(*mut c_void);
@@ -510,8 +514,7 @@ mod backend {
     type DeflateBoundFn = unsafe extern "C" fn(*mut ZStream, c_ulong) -> c_ulong;
     type DeflateFn = unsafe extern "C" fn(*mut ZStream, c_int) -> c_int;
     type DeflateEndFn = unsafe extern "C" fn(*mut ZStream) -> c_int;
-    type InflateInit2Fn =
-        unsafe extern "C" fn(*mut ZStream, c_int, *const c_char, c_int) -> c_int;
+    type InflateInit2Fn = unsafe extern "C" fn(*mut ZStream, c_int, *const c_char, c_int) -> c_int;
     type InflateFn = unsafe extern "C" fn(*mut ZStream, c_int) -> c_int;
     type InflateEndFn = unsafe extern "C" fn(*mut ZStream) -> c_int;
 
@@ -964,7 +967,8 @@ mod backend {
         unsafe {
             let mut strm: ZStream = zeroed();
             let ver = (api.version)();
-            if (api.inflate_init2)(&mut strm, window_bits, ver, size_of::<ZStream>() as c_int) != 0 {
+            if (api.inflate_init2)(&mut strm, window_bits, ver, size_of::<ZStream>() as c_int) != 0
+            {
                 return None;
             }
             strm.next_in = input.as_ptr();

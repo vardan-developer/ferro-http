@@ -22,12 +22,44 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Prepare site bundle
+
+      - name: Install mdBook v0.4.43
         run: |
-          mkdir -p _site/assets _site/benchmarks
-          cp -r site/* _site/
-          cp assets/*.svg _site/assets/
-          cp benchmarks/*.json _site/benchmarks/
+          curl -fsSL https://github.com/rust-lang/mdBook/releases/download/v0.4.43/mdbook-v0.4.43-x86_64-unknown-linux-gnu.tar.gz \
+            | tar -xz -C /tmp
+          sudo install -m 0755 /tmp/mdbook /usr/local/bin/mdbook
+          mdbook --version
+
+      - name: Build mdBook guide
+        run: mdbook build
+
+      - name: Assemble GitHub Pages bundle
+        run: |
+          rm -rf _site
+          mkdir -p _site/benchmarks _site/guide _site/data _site/assets
+
+          # Copy landing page, benchmarks page, 404 page, and any extra static site assets.
+          cp site/index.html _site/index.html
+          if [ -f site/benchmarks.html ]; then
+            cp site/benchmarks.html _site/benchmarks/index.html
+          fi
+          if [ -f site/404.html ]; then
+            cp site/404.html _site/404.html
+          fi
+          for item in site/*; do
+            base="$(basename "$item")"
+            case "$base" in
+              index.html|benchmarks.html|404.html) ;;
+              *) cp -r "$item" "_site/$base" ;;
+            esac
+          done
+
+          # Copy built mdBook guide, benchmark JSON datasets, and shared visual assets.
+          cp -r book/* _site/guide/
+          cp benchmarks/*_results.json _site/data/
+          cp -r assets/* _site/assets/
+          touch _site/.nojekyll
+
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

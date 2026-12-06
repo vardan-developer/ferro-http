@@ -11,17 +11,14 @@ use crate::config::Limits;
 use crate::http::{
     Body, BodyStream, FileBody, HeaderMap, Method, Request, Response, StreamPoll, Uri, Version,
 };
-use crate::routing::router::{StreamPrecheck, WsPrecheck};
-use crate::routing::BodySink;
 use crate::protocol::h2::frame::{
     write_data_frame, write_goaway, write_headers_block, write_ping_ack, write_rst_stream,
     write_settings, write_settings_ack, write_window_update, FrameHeader, CLIENT_PREFACE,
     DEFAULT_INITIAL_WINDOW_SIZE, DEFAULT_MAX_FRAME_SIZE, ERR_COMPRESSION_ERROR,
     ERR_ENHANCE_YOUR_CALM, ERR_FLOW_CONTROL_ERROR, ERR_FRAME_SIZE_ERROR, ERR_INTERNAL_ERROR,
-    ERR_NO_ERROR,
-    ERR_PROTOCOL_ERROR, ERR_REFUSED_STREAM, ERR_STREAM_CLOSED, FLAG_ACK, FLAG_END_HEADERS,
-    FLAG_END_STREAM, FLAG_PADDED, FLAG_PRIORITY, FRAME_CONTINUATION, FRAME_DATA, FRAME_GOAWAY,
-    FRAME_HEADERS, FRAME_HEADER_LEN, FRAME_PING, FRAME_PRIORITY, FRAME_PUSH_PROMISE,
+    ERR_NO_ERROR, ERR_PROTOCOL_ERROR, ERR_REFUSED_STREAM, ERR_STREAM_CLOSED, FLAG_ACK,
+    FLAG_END_HEADERS, FLAG_END_STREAM, FLAG_PADDED, FLAG_PRIORITY, FRAME_CONTINUATION, FRAME_DATA,
+    FRAME_GOAWAY, FRAME_HEADERS, FRAME_HEADER_LEN, FRAME_PING, FRAME_PRIORITY, FRAME_PUSH_PROMISE,
     FRAME_RST_STREAM, FRAME_SETTINGS, FRAME_WINDOW_UPDATE, MAX_ALLOWED_FRAME_SIZE, MAX_WINDOW_SIZE,
     SETTINGS_ENABLE_CONNECT_PROTOCOL, SETTINGS_ENABLE_PUSH, SETTINGS_HEADER_TABLE_SIZE,
     SETTINGS_INITIAL_WINDOW_SIZE, SETTINGS_MAX_CONCURRENT_STREAMS, SETTINGS_MAX_FRAME_SIZE,
@@ -32,6 +29,8 @@ use crate::protocol::ws::frame::{
     encode_close_frame, encode_frame, WsDecodeResult, WsDecoder, WsEvent, OP_PONG,
 };
 use crate::protocol::ws::{WsConn, WsHandler, WsMessage, WsOutQueue, WsSender};
+use crate::routing::router::{StreamPrecheck, WsPrecheck};
+use crate::routing::BodySink;
 
 const MAX_CONCURRENT_STREAMS: usize = 128;
 const MAX_CLOSED_HISTORY: usize = 2048;
@@ -185,9 +184,13 @@ pub struct H2Connection {
     closed_set: HashSet<u32>,
     expecting_continuation: Option<PendingHeaderBlock>,
 
-    // CVE-2023-44487 Rapid Reset sliding 1-second counter.
+    // CVE-2023-44487 Rapid Reset sliding 1-second counter. Counts BOTH client `RST_STREAM`
+    // frames and server-initiated resets (MadeYouReset, CVE-2025-8671).
     rst_window_start: Instant,
     rst_count: u32,
+    /// Streams the server itself reset during the current `feed`; drained into
+    /// `H2FeedResult::reset_streams` so spawned async tasks are cancelled.
+    server_resets: Vec<u32>,
 }
 
 impl H2Connection {
@@ -244,6 +247,7 @@ impl H2Connection {
             expecting_continuation: None,
             rst_window_start: Instant::now(),
             rst_count: 0,
+            server_resets: Vec::new(),
         }
     }
 
@@ -261,7 +265,10 @@ impl H2Connection {
         let max_hdr = self.limits.max_header_bytes.min(u32::MAX as usize) as u32;
         write_settings(
             &[
-                (SETTINGS_MAX_CONCURRENT_STREAMS, MAX_CONCURRENT_STREAMS as u32),
+                (
+                    SETTINGS_MAX_CONCURRENT_STREAMS,
+                    MAX_CONCURRENT_STREAMS as u32,
+                ),
                 (SETTINGS_MAX_FRAME_SIZE, self.local_max_frame_size as u32),
                 (SETTINGS_MAX_HEADER_LIST_SIZE, max_hdr),
                 (SETTINGS_ENABLE_CONNECT_PROTOCOL, 1),
@@ -283,6 +290,13 @@ impl H2Connection {
     #[inline]
     pub fn active_stream_count(&self) -> usize {
         self.streams.len()
+    }
+
+    /// `true` while `stream_id` is still open (not reset or removed). The worker uses this to skip
+    /// dispatching requests whose stream was reset in the same read.
+    #[inline]
+    pub fn is_stream_active(&self, stream_id: u32) -> bool {
+        self.streams.contains_key(&stream_id)
     }
 
     #[inline]
@@ -340,6 +354,41 @@ impl H2Connection {
         self.streams.remove(&stream_id);
         self.record_closed(stream_id);
         write_rst_stream(stream_id, error_code, out_wire);
+        self.server_resets.push(stream_id);
+        // MadeYouReset: server-sent resets free a concurrency slot just like client resets, so
+        // they share the same abuse budget.
+        self.count_reset(out_wire);
+    }
+
+    /// CVE-2023-44487 (Rapid Reset) / MadeYouReset defense: cap resets per second.
+    fn count_reset(&mut self, out_wire: &mut Vec<u8>) {
+        if self.limits.h2_max_rst_per_sec == 0 {
+            return;
+        }
+        let now = Instant::now();
+        if now.duration_since(self.rst_window_start) >= Duration::from_secs(1) {
+            self.rst_window_start = now;
+            self.rst_count = 0;
+        }
+        self.rst_count = self.rst_count.saturating_add(1);
+        if self.rst_count > self.limits.h2_max_rst_per_sec {
+            self.fail_connection(ERR_ENHANCE_YOUR_CALM, out_wire);
+        }
+    }
+
+    /// Moves streams the server reset while handling a frame into `reset_streams` and drops any
+    /// request or immediate response already queued for them, so no handler runs for a dead stream.
+    fn absorb_server_resets(
+        &mut self,
+        ready: &mut Vec<H2ReadyRequest>,
+        ready_responses: &mut Vec<H2ImmediateResponse>,
+        reset_streams: &mut Vec<u32>,
+    ) {
+        for sid in self.server_resets.drain(..) {
+            ready.retain(|r| r.stream_id != sid);
+            ready_responses.retain(|r| r.stream_id != sid);
+            reset_streams.push(sid);
+        }
     }
 
     /// Consumes as many complete HTTP/2 frames as available in `buf`, writing protocol control
@@ -488,6 +537,9 @@ impl H2Connection {
                 prepare_ws,
                 date,
             );
+            if !self.server_resets.is_empty() {
+                self.absorb_server_resets(&mut ready, &mut ready_responses, &mut reset_streams);
+            }
             if self.goaway_sent {
                 return H2FeedResult {
                     consumed: buf.len(),
@@ -501,6 +553,9 @@ impl H2Connection {
 
         if self.has_pending_outbound() {
             self.flush_outbound_with_waker(out_wire, make_waker);
+            if !self.server_resets.is_empty() {
+                self.absorb_server_resets(&mut ready, &mut ready_responses, &mut reset_streams);
+            }
         }
 
         H2FeedResult {
@@ -779,7 +834,13 @@ impl H2Connection {
 
         if let Some(ref mut sink) = stream.sink {
             if !data.is_empty() {
-                if let Err(resp) = sink.on_chunk(data) {
+                let chunk_res =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sink.on_chunk(data)))
+                        .unwrap_or_else(|_| {
+                            eprintln!("ferro-http: handler panicked in HTTP/2 BodySink::on_chunk");
+                            Err(Response::internal_error())
+                        });
+                if let Err(resp) = chunk_res {
                     stream.sink = None;
                     stream.early_responded = true;
                     if end_stream {
@@ -804,7 +865,13 @@ impl H2Connection {
             stream.state = StreamState::HalfClosedRemote;
             if let Some(sink) = stream.sink.take() {
                 let trailers = std::mem::take(&mut stream.trailers);
-                let outcome = sink.finish(trailers);
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                    sink.finish(trailers)
+                }))
+                .unwrap_or_else(|_| {
+                    eprintln!("ferro-http: handler panicked in HTTP/2 BodySink::finish");
+                    crate::routing::BodySinkFinish::Ready(Response::internal_error())
+                });
                 ready_responses.push(H2ImmediateResponse {
                     stream_id: hdr.stream_id,
                     outcome,
@@ -1027,7 +1094,13 @@ impl H2Connection {
             stream.state = StreamState::HalfClosedRemote;
             if let Some(sink) = stream.sink.take() {
                 let tr = std::mem::take(&mut stream.trailers);
-                let outcome = sink.finish(tr);
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                    sink.finish(tr)
+                }))
+                .unwrap_or_else(|_| {
+                    eprintln!("ferro-http: handler panicked in HTTP/2 BodySink::finish (trailers)");
+                    crate::routing::BodySinkFinish::Ready(Response::internal_error())
+                });
                 ready_responses.push(H2ImmediateResponse { stream_id, outcome });
             } else if let Some(req) = self.finalize_request(stream_id) {
                 ready.push(H2ReadyRequest {
@@ -1142,8 +1215,9 @@ impl H2Connection {
                     if h2_ws.close_sent {
                         h2_ws.out_queue.mark_closed();
                     } else if h2_ws.out_queue.has_pending() {
-                        let (drained_close, _) =
-                            h2_ws.out_queue.drain_into(&mut h2_ws.out_buf, h2_ws.close_sent);
+                        let (drained_close, _) = h2_ws
+                            .out_queue
+                            .drain_into(&mut h2_ws.out_buf, h2_ws.close_sent);
                         if drained_close {
                             h2_ws.close_sent = true;
                             h2_ws.out_queue.mark_closed();
@@ -1185,10 +1259,8 @@ impl H2Connection {
                 }
                 WsPrecheck::NotWebSocket => {
                     self.insert_early_response_stream(stream_id, parsed);
-                    ready_responses.push(H2ImmediateResponse::ready(
-                        stream_id,
-                        Response::not_found(),
-                    ));
+                    ready_responses
+                        .push(H2ImmediateResponse::ready(stream_id, Response::not_found()));
                     return;
                 }
             }
@@ -1333,7 +1405,8 @@ impl H2Connection {
             self.fail_connection(ERR_FRAME_SIZE_ERROR, out_wire);
             return;
         }
-        let dep = u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]) & 0x7FFF_FFFF;
+        let dep =
+            u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]) & 0x7FFF_FFFF;
         if dep == hdr.stream_id {
             self.fail_stream(hdr.stream_id, ERR_PROTOCOL_ERROR, out_wire);
         }
@@ -1363,18 +1436,7 @@ impl H2Connection {
             return;
         }
 
-        // CVE-2023-44487 (HTTP/2 Rapid Reset) defense: cap RST_STREAM rate per second.
-        if self.limits.h2_max_rst_per_sec > 0 {
-            let now = Instant::now();
-            if now.duration_since(self.rst_window_start) >= Duration::from_secs(1) {
-                self.rst_window_start = now;
-                self.rst_count = 0;
-            }
-            self.rst_count = self.rst_count.saturating_add(1);
-            if self.rst_count > self.limits.h2_max_rst_per_sec {
-                self.fail_connection(ERR_ENHANCE_YOUR_CALM, out_wire);
-            }
-        }
+        self.count_reset(out_wire);
     }
 
     fn on_settings(&mut self, hdr: FrameHeader, payload: &[u8], out_wire: &mut Vec<u8>) {
@@ -1527,7 +1589,9 @@ impl H2Connection {
         date: &str,
         out_wire: &mut Vec<u8>,
     ) {
-        self.enqueue_response_with_waker(stream_id, response, date, out_wire, &mut |_| noop_waker());
+        self.enqueue_response_with_waker(stream_id, response, date, out_wire, &mut |_| {
+            noop_waker()
+        });
     }
 
     pub fn enqueue_response_with_waker(
@@ -1740,7 +1804,8 @@ impl H2Connection {
 
             if let Some(ref mut ws) = stream.ws {
                 if !ws.close_sent && ws.out_queue.has_pending() {
-                    let (drained_close, _) = ws.out_queue.drain_into(&mut ws.out_buf, ws.close_sent);
+                    let (drained_close, _) =
+                        ws.out_queue.drain_into(&mut ws.out_buf, ws.close_sent);
                     if drained_close {
                         ws.close_sent = true;
                         ws.out_queue.mark_closed();
@@ -2175,4 +2240,168 @@ pub fn matches_h2_preface_prefix(bytes: &[u8]) -> bool {
     }
     let n = bytes.len().min(CLIENT_PREFACE.len());
     bytes[..n] == CLIENT_PREFACE[..n]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request_headers_block(path: &str) -> Vec<u8> {
+        let mut enc = HpackEncoder::new(4096);
+        let mut block = Vec::new();
+        enc.begin_block(&mut block);
+        enc.encode_lower_header(b":method", b"GET", &mut block);
+        enc.encode_lower_header(b":scheme", b"http", &mut block);
+        enc.encode_lower_header(b":path", path.as_bytes(), &mut block);
+        enc.encode_lower_header(b":authority", b"localhost", &mut block);
+        block
+    }
+
+    fn new_conn(limits: Limits) -> (H2Connection, Vec<u8>) {
+        let mut conn = H2Connection::new(limits, "test".into(), None, false, None);
+        let mut wire = Vec::new();
+        wire.extend_from_slice(CLIENT_PREFACE);
+        write_settings(&[], &mut wire);
+        let mut out = Vec::new();
+        let res = conn.feed(&wire, &mut out);
+        assert_eq!(res.consumed, wire.len());
+        (conn, out)
+    }
+
+    /// Frame types found in a server output buffer, with the 4-byte error code of `GOAWAY` /
+    /// `RST_STREAM` frames when present.
+    fn frames(out: &[u8]) -> Vec<(u8, u32, Option<u32>)> {
+        let mut v = Vec::new();
+        let mut pos = 0;
+        while pos + FRAME_HEADER_LEN <= out.len() {
+            let h = FrameHeader::parse(&out[pos..]).unwrap();
+            let p = &out[pos + FRAME_HEADER_LEN..pos + FRAME_HEADER_LEN + h.length];
+            let code = match h.frame_type {
+                FRAME_RST_STREAM if p.len() == 4 => {
+                    Some(u32::from_be_bytes([p[0], p[1], p[2], p[3]]))
+                }
+                FRAME_GOAWAY if p.len() >= 8 => Some(u32::from_be_bytes([p[4], p[5], p[6], p[7]])),
+                _ => None,
+            };
+            v.push((h.frame_type, h.stream_id, code));
+            pos += FRAME_HEADER_LEN + h.length;
+        }
+        v
+    }
+
+    /// `HEADERS(END_STREAM)` followed by an illegal `WINDOW_UPDATE(stream, 0)`: the server resets the
+    /// stream itself (MadeYouReset), so no request may be dispatched for it.
+    fn made_you_reset_burst(stream_ids: impl Iterator<Item = u32>) -> Vec<u8> {
+        let mut wire = Vec::new();
+        for sid in stream_ids {
+            write_headers_block(sid, &request_headers_block("/ok"), true, 16384, &mut wire);
+            write_window_update(sid, 0, &mut wire);
+        }
+        wire
+    }
+
+    #[test]
+    fn made_you_reset_does_not_dispatch_reset_stream() {
+        let (mut conn, _) = new_conn(Limits::default());
+        let wire = made_you_reset_burst([1u32].into_iter());
+        let mut out = Vec::new();
+        let res = conn.feed(&wire, &mut out);
+
+        assert!(
+            res.ready_requests.is_empty(),
+            "request on a server-reset stream must not be dispatched"
+        );
+        assert_eq!(res.reset_streams, vec![1]);
+        assert!(!conn.is_stream_active(1));
+        assert!(frames(&out).contains(&(FRAME_RST_STREAM, 1, Some(ERR_PROTOCOL_ERROR))));
+    }
+
+    #[test]
+    fn made_you_reset_burst_trips_reset_rate_limit() {
+        let limits = Limits {
+            h2_max_rst_per_sec: 10,
+            ..Limits::default()
+        };
+        let (mut conn, _) = new_conn(limits);
+        let wire = made_you_reset_burst((0..40u32).map(|i| 1 + i * 2));
+        let mut out = Vec::new();
+        let res = conn.feed(&wire, &mut out);
+
+        assert!(
+            res.ready_requests.is_empty(),
+            "no handler may run for any reset stream"
+        );
+        assert!(res.close_after_flush);
+        assert!(frames(&out)
+            .iter()
+            .any(|&(t, _, c)| t == FRAME_GOAWAY && c == Some(ERR_ENHANCE_YOUR_CALM)));
+    }
+
+    #[test]
+    fn client_reset_after_headers_is_not_active() {
+        let (mut conn, _) = new_conn(Limits::default());
+        let mut wire = Vec::new();
+        write_headers_block(1, &request_headers_block("/ok"), true, 16384, &mut wire);
+        write_rst_stream(1, 0x8, &mut wire);
+        let mut out = Vec::new();
+        let res = conn.feed(&wire, &mut out);
+        // The request was produced before the RST arrived; the worker's `is_stream_active` guard
+        // is what stops it from running.
+        assert!(res
+            .ready_requests
+            .iter()
+            .all(|r| !conn.is_stream_active(r.stream_id)));
+        assert_eq!(res.reset_streams, vec![1]);
+    }
+
+    #[test]
+    fn healthy_request_is_dispatched_and_active() {
+        let (mut conn, _) = new_conn(Limits::default());
+        let mut wire = Vec::new();
+        write_headers_block(1, &request_headers_block("/ok"), true, 16384, &mut wire);
+        let mut out = Vec::new();
+        let res = conn.feed(&wire, &mut out);
+        assert_eq!(res.ready_requests.len(), 1);
+        assert_eq!(res.ready_requests[0].stream_id, 1);
+        assert!(conn.is_stream_active(1));
+        assert!(res.reset_streams.is_empty());
+    }
+
+    #[test]
+    fn client_rst_flood_still_trips_limit() {
+        let limits = Limits {
+            h2_max_rst_per_sec: 5,
+            ..Limits::default()
+        };
+        let (mut conn, _) = new_conn(limits);
+        let mut wire = Vec::new();
+        for i in 0..20u32 {
+            let sid = 1 + i * 2;
+            write_headers_block(sid, &request_headers_block("/ok"), false, 16384, &mut wire);
+            write_rst_stream(sid, 0x8, &mut wire);
+        }
+        let mut out = Vec::new();
+        let res = conn.feed(&wire, &mut out);
+        assert!(res.close_after_flush);
+        assert!(frames(&out)
+            .iter()
+            .any(|&(t, _, c)| t == FRAME_GOAWAY && c == Some(ERR_ENHANCE_YOUR_CALM)));
+    }
+
+    #[test]
+    fn bad_preface_is_rejected() {
+        let mut conn = H2Connection::new(Limits::default(), "t".into(), None, false, None);
+        let mut out = Vec::new();
+        let res = conn.feed(b"GET / HTTP/1.1\r\n\r\nXXXXXXXXXXXX", &mut out);
+        assert!(res.close_after_flush);
+        assert!(frames(&out).iter().any(|&(t, _, _)| t == FRAME_GOAWAY));
+    }
+
+    #[test]
+    fn preface_prefix_matcher() {
+        assert!(matches_h2_preface_prefix(b"PRI * HT"));
+        assert!(matches_h2_preface_prefix(CLIENT_PREFACE));
+        assert!(!matches_h2_preface_prefix(b"GET /"));
+        assert!(!matches_h2_preface_prefix(b""));
+    }
 }

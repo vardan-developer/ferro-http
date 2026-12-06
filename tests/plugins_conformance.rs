@@ -3,21 +3,27 @@
 use std::collections::HashMap;
 use std::fs;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+#[cfg(feature = "acme")]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+#[cfg(feature = "acme")]
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[cfg(feature = "acme")]
 use ferro_http::{
-    base64url_decode, base64url_encode, block_on, decompress_body, ferro_json,
-    parse_x509_not_after_unix, sha256, AcmeChallengeStore, AcmeClient, AcmeConfig, App, Backend,
-    BearerAuth, BodySink, BodyStream, Client, ClientConfig, Compression, CsrfProtection, CsrfToken,
-    Dns01Provider, Encoding, Error, FromJson, HeaderMap, HealthPlugin, JsonObject, JsonValue,
-    Method, MultipartBodySink, MultipartEvent, MultipartPartHeader, MultipartSink, Plugin,
-    PluginContext, Request, Response, Result, ReverseProxy, Router, ServerConfig, SseEvent,
-    StatusCode, StreamingMultipartParser, TlsConfig, ToJson, Uri, Version,
+    base64url_decode, parse_x509_not_after_unix, AcmeChallengeStore, AcmeClient, AcmeConfig,
+    Dns01Provider,
+};
+use ferro_http::{
+    base64url_encode, block_on, decompress_body, ferro_json, sha256, App, Backend, BearerAuth,
+    BodySink, BodyStream, Client, ClientConfig, Compression, CsrfProtection, CsrfToken, Encoding,
+    Error, FromJson, HeaderMap, HealthPlugin, JsonObject, JsonValue, Method, MultipartBodySink,
+    MultipartEvent, MultipartPartHeader, MultipartSink, Plugin, PluginContext, Request, Response,
+    Result, ReverseProxy, Router, ServerConfig, SseEvent, StatusCode, StreamingMultipartParser,
+    TlsConfig, ToJson, Uri, Version,
 };
 
 static TMP_SEQ: AtomicUsize = AtomicUsize::new(1);
@@ -342,7 +348,10 @@ fn phase11_plugins_di_lifecycle_health_and_background_service() {
             let rz = client.get(format!("{base}/readyz")).send().await.unwrap();
             assert_eq!(rz.status(), StatusCode::OK);
             let rz_json = rz.json().unwrap();
-            assert_eq!(rz_json.get("status").and_then(JsonValue::as_str), Some("ready"));
+            assert_eq!(
+                rz_json.get("status").and_then(JsonValue::as_str),
+                Some("ready")
+            );
 
             ready_flag.store(false, Ordering::Release);
             let rz2 = client.get(format!("{base}/readyz")).send().await.unwrap();
@@ -519,11 +528,13 @@ fn phase11_scoped_groups_and_csrf_protection() {
 // 4. ACME v2 Hardening: Persistent 0600 Account Key, badNonce Retry, X.509 NotAfter, DNS-01 Wildcard
 // ---------------------------------------------------------------------------
 
+#[cfg(feature = "acme")]
 struct RecordingDns01 {
     presented: Arc<Mutex<Vec<(String, String)>>>,
     cleaned: Arc<Mutex<Vec<String>>>,
 }
 
+#[cfg(feature = "acme")]
 impl Dns01Provider for RecordingDns01 {
     fn present(&self, domain: &str, txt_value: &str) -> Result<()> {
         self.presented
@@ -539,6 +550,7 @@ impl Dns01Provider for RecordingDns01 {
     }
 }
 
+#[cfg(feature = "acme")]
 #[test]
 fn phase11_x509_not_after_parser_and_renewal_window() {
     let dir = TempDir::new("ferro-p11-x509");
@@ -579,6 +591,7 @@ fn phase11_x509_not_after_parser_and_renewal_window() {
     assert!(parse_x509_not_after_unix("not a pem").is_err());
 }
 
+#[cfg(feature = "acme")]
 #[test]
 fn phase11_acme_persistent_account_key_bad_nonce_and_dns01_wildcard() {
     let dir = TempDir::new("ferro-p11-acme");
@@ -757,12 +770,11 @@ fn phase11_acme_persistent_account_key_bad_nonce_and_dns01_wildcard() {
     )
     .account_key_path(&acct_key_out);
 
-    let acme = AcmeClient::new(acme_cfg.clone(), AcmeChallengeStore::new()).with_dns01(
-        RecordingDns01 {
+    let acme =
+        AcmeClient::new(acme_cfg.clone(), AcmeChallengeStore::new()).with_dns01(RecordingDns01 {
             presented: Arc::clone(&dns_presented),
             cleaned: Arc::clone(&dns_cleaned),
-        },
-    );
+        });
 
     block_on(async {
         // Run 1: triggers 2x badNonce retries, creates 0600 account key, solves DNS-01 wildcard!
@@ -785,12 +797,11 @@ fn phase11_acme_persistent_account_key_bad_nonce_and_dns01_wildcard() {
 
         // Run 2: must reload and reuse the EXACT same persistent account key!
         authz_valid.store(false, Ordering::Release);
-        let acme2 = AcmeClient::new(acme_cfg, AcmeChallengeStore::new()).with_dns01(
-            RecordingDns01 {
+        let acme2 =
+            AcmeClient::new(acme_cfg, AcmeChallengeStore::new()).with_dns01(RecordingDns01 {
                 presented: Arc::clone(&dns_presented),
                 cleaned: Arc::clone(&dns_cleaned),
-            },
-        );
+            });
         acme2.obtain_certificate().await.expect("ACME run 2");
 
         let jwks = seen_jwks.lock().unwrap();
@@ -869,7 +880,9 @@ fn phase11_streaming_gzip_compression_and_sse_untouched() {
         });
 
         let expected: String = (1..=40)
-            .map(|i| format!("streaming-line-{i:04}: the quick brown fox jumps over the lazy dog!\n"))
+            .map(|i| {
+                format!("streaming-line-{i:04}: the quick brown fox jumps over the lazy dog!\n")
+            })
             .collect();
 
         block_on(async {
@@ -977,7 +990,10 @@ fn phase11_streaming_multipart_1byte_splits_and_live_upload() {
         cur_len: usize,
     }
     impl MultipartSink for HashCountingSink {
-        fn on_part_start(&mut self, part: MultipartPartHeader) -> std::result::Result<(), Response> {
+        fn on_part_start(
+            &mut self,
+            part: MultipartPartHeader,
+        ) -> std::result::Result<(), Response> {
             self.cur_name = part.name;
             self.cur_filename = part.filename;
             self.cur_len = 0;
@@ -1073,7 +1089,9 @@ fn phase11_streaming_multipart_1byte_splits_and_live_upload() {
             let trunc = client
                 .post(format!("{base}/upload"))
                 .set_header("Content-Type", &ct)
-                .body(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"x\"\r\n\r\nabc"))
+                .body(format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"x\"\r\n\r\nabc"
+                ))
                 .send()
                 .await
                 .unwrap();

@@ -285,7 +285,12 @@ impl HeadParser {
             }
             if te_codings.len() > 1 {
                 // Duplicate `chunked` is malformed (400); combining another coding like gzip is 501.
-                if te_codings.iter().filter(|c| c.as_str() == "chunked").count() > 1 {
+                if te_codings
+                    .iter()
+                    .filter(|c| c.as_str() == "chunked")
+                    .count()
+                    > 1
+                {
                     return Err(StatusCode::BAD_REQUEST);
                 }
                 return Err(StatusCode::NOT_IMPLEMENTED);
@@ -472,4 +477,118 @@ fn is_valid_host_port(value: &str) -> bool {
             .ok()
             .and_then(|p| p.parse::<u32>().ok())
             .is_some_and(|p| p <= 65535)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(raw: &[u8]) -> HeadDecode {
+        let mut p = HeadParser::new(Limits::default());
+        p.parse(raw)
+    }
+
+    #[test]
+    fn rejects_cl_plus_te_request_smuggling() {
+        let req = b"POST / HTTP/1.1\r\nHost: example.com\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n";
+        assert!(matches!(
+            parse(req),
+            HeadDecode::Error {
+                status: StatusCode::BAD_REQUEST,
+                close: true
+            }
+        ));
+    }
+
+    #[test]
+    fn rejects_differing_duplicate_content_length_and_accepts_identical() {
+        let bad = b"POST / HTTP/1.1\r\nHost: example.com\r\nContent-Length: 5\r\nContent-Length: 7\r\n\r\n";
+        assert!(matches!(
+            parse(bad),
+            HeadDecode::Error {
+                status: StatusCode::BAD_REQUEST,
+                ..
+            }
+        ));
+
+        let ok = b"POST / HTTP/1.1\r\nHost: example.com\r\nContent-Length: 5\r\nContent-Length: 5\r\n\r\n";
+        match parse(ok) {
+            HeadDecode::Complete { head, .. } => {
+                assert_eq!(head.framing, Framing::ContentLength(5));
+            }
+            _ => panic!("identical duplicate Content-Length should be accepted"),
+        }
+    }
+
+    #[test]
+    fn rejects_obs_fold_and_bare_lf() {
+        let obs_fold = b"GET / HTTP/1.1\r\nHost: example.com\r\nX-A: one\r\n continued\r\n\r\n";
+        assert!(matches!(
+            parse(obs_fold),
+            HeadDecode::Error {
+                status: StatusCode::BAD_REQUEST,
+                ..
+            }
+        ));
+
+        let bare_lf = b"GET / HTTP/1.1\nHost: example.com\n\n";
+        assert!(matches!(
+            parse(bare_lf),
+            HeadDecode::Error {
+                status: StatusCode::BAD_REQUEST,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn enforces_http11_host_header_and_validates_ipv6() {
+        let no_host = b"GET / HTTP/1.1\r\n\r\n";
+        assert!(matches!(
+            parse(no_host),
+            HeadDecode::Error {
+                status: StatusCode::BAD_REQUEST,
+                ..
+            }
+        ));
+
+        let bad_host = b"GET / HTTP/1.1\r\nHost: bad host/evil\r\n\r\n";
+        assert!(matches!(
+            parse(bad_host),
+            HeadDecode::Error {
+                status: StatusCode::BAD_REQUEST,
+                ..
+            }
+        ));
+
+        let ipv6_host = b"GET / HTTP/1.1\r\nHost: [::1]:8080\r\n\r\n";
+        assert!(matches!(parse(ipv6_host), HeadDecode::Complete { .. }));
+    }
+
+    #[test]
+    fn rejects_unknown_final_transfer_encoding() {
+        let bad_te = b"POST / HTTP/1.1\r\nHost: example.com\r\nTransfer-Encoding: gzip\r\n\r\n";
+        assert!(matches!(
+            parse(bad_te),
+            HeadDecode::Error {
+                status: StatusCode::NOT_IMPLEMENTED | StatusCode::BAD_REQUEST,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn incremental_head_parse_handles_partial_buffer() {
+        let raw = b"GET /hello?x=1 HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        let mut p = HeadParser::new(Limits::default());
+        assert!(matches!(p.parse(&raw[..12]), HeadDecode::NeedMore));
+        match p.parse(raw) {
+            HeadDecode::Complete { head, consumed } => {
+                assert_eq!(consumed, raw.len());
+                assert_eq!(head.uri.path(), "/hello");
+                assert_eq!(head.uri.query(), Some("x=1"));
+            }
+            _ => panic!("expected complete head"),
+        }
+    }
 }

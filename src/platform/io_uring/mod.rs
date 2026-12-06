@@ -281,7 +281,11 @@ impl IoUring {
         }
     }
 
-    pub fn submit_and_wait(&mut self, min_complete: u32, timeout_ms: Option<i64>) -> io::Result<()> {
+    pub fn submit_and_wait(
+        &mut self,
+        min_complete: u32,
+        timeout_ms: Option<i64>,
+    ) -> io::Result<()> {
         if self.sq_pending > 0 {
             unsafe { (*self.sq_tail).store(self.sq_local_tail, Ordering::Release) };
         }
@@ -327,11 +331,6 @@ impl IoUring {
                 Err(e) => return Err(e),
             }
         }
-    }
-
-    #[inline]
-    pub fn sq_pending(&self) -> u32 {
-        self.sq_pending
     }
 
     #[inline]
@@ -464,6 +463,7 @@ pub fn sqe_send_zc(
     }
 }
 
+#[allow(dead_code)]
 #[inline]
 pub fn sqe_shutdown(fd: RawFd, how: i32, user_data: u64) -> io_uring_sqe {
     io_uring_sqe {
@@ -514,7 +514,9 @@ pub fn sqe_cancel_fd_opt(fd: RawFd, fixed: Option<u32>, user_data: u64) -> io_ur
         io_uring_sqe {
             opcode: IORING_OP_ASYNC_CANCEL,
             fd: slot as i32,
-            op_flags: IORING_ASYNC_CANCEL_FD | IORING_ASYNC_CANCEL_FD_FIXED | IORING_ASYNC_CANCEL_ALL,
+            op_flags: IORING_ASYNC_CANCEL_FD
+                | IORING_ASYNC_CANCEL_FD_FIXED
+                | IORING_ASYNC_CANCEL_ALL,
             user_data,
             ..Default::default()
         }

@@ -1,0 +1,1355 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Benchmarks — ferro-http</title>
+  <meta name="description" content="Self-run ferro-http benchmark results across TechEmpower ./tfb, the-benchmarker/web-frameworks, and a 12-workload full-stack suite on 12-vCPU GCP Ice Lake, including caveats and where ferro-http loses." />
+  <meta property="og:title" content="Benchmarks — ferro-http" />
+  <meta property="og:description" content="Interactive JSON-driven benchmark results, methodology, caveats, and losses for ferro-http." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://vardan-developer.github.io/ferro-http/benchmarks/" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Benchmarks — ferro-http" />
+  <meta name="twitter:description" content="Interactive JSON-driven benchmark results, methodology, caveats, and losses for ferro-http." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23252423'/%3E%3Cpath d='M8 9h14M8 16h11M8 9v15' stroke='%23F6F4F2' stroke-width='3' stroke-linecap='square' fill='none'/%3E%3Ccircle cx='23.5' cy='22.5' r='3' fill='%23FF6A1F'/%3E%3C/svg%3E" />
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('ferro-theme');
+        if (t === 'dark' || t === 'light') {
+          document.documentElement.setAttribute('data-theme', t);
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #252423;
+      --surface-1: #302E2D;
+      --surface-2: #3A3836;
+      --code-bg: #1C1B1A;
+      --ink: #F6F4F2;
+      --ink-2: #B4B1AF;
+      --ink-3: #8A8683;
+      --border: rgba(246, 244, 242, 0.11);
+      --border-strong: rgba(246, 244, 242, 0.20);
+      --accent: #FF6A1F;
+      --accent-hover: #FF7E3D;
+      --accent-soft: rgba(255, 106, 31, 0.12);
+      --accent-ink: #1C1B1A;
+      --bar-track: rgba(246, 244, 242, 0.06);
+      --bar-other: rgba(246, 244, 242, 0.28);
+      --bar-leader: rgba(246, 244, 242, 0.48);
+      --warn-bg: rgba(235, 175, 85, 0.10);
+      --warn-ink: #E6B86A;
+      --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Helvetica, Arial, sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color-scheme: dark;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) {
+        --bg: #F3F3F3;
+        --surface-1: #E9E9E8;
+        --surface-2: #DFDFDD;
+        --code-bg: #EAE9E7;
+        --ink: #111111;
+        --ink-2: #4A4846;
+        --ink-3: #6E6B68;
+        --border: rgba(17, 17, 17, 0.11);
+        --border-strong: rgba(17, 17, 17, 0.20);
+        --accent: #D94E0A;
+        --accent-hover: #BD4105;
+        --accent-soft: rgba(217, 78, 10, 0.10);
+        --accent-ink: #F6F4F2;
+        --bar-track: rgba(17, 17, 17, 0.06);
+        --bar-other: rgba(17, 17, 17, 0.24);
+        --bar-leader: rgba(17, 17, 17, 0.46);
+        --warn-bg: rgba(168, 92, 10, 0.09);
+        --warn-ink: #8C4A08;
+        color-scheme: light;
+      }
+    }
+
+    :root[data-theme="light"] {
+      --bg: #F3F3F3;
+      --surface-1: #E9E9E8;
+      --surface-2: #DFDFDD;
+      --code-bg: #EAE9E7;
+      --ink: #111111;
+      --ink-2: #4A4846;
+      --ink-3: #6E6B68;
+      --border: rgba(17, 17, 17, 0.11);
+      --border-strong: rgba(17, 17, 17, 0.20);
+      --accent: #D94E0A;
+      --accent-hover: #BD4105;
+      --accent-soft: rgba(217, 78, 10, 0.10);
+      --accent-ink: #F6F4F2;
+      --bar-track: rgba(17, 17, 17, 0.06);
+      --bar-other: rgba(17, 17, 17, 0.24);
+      --bar-leader: rgba(17, 17, 17, 0.46);
+      --warn-bg: rgba(168, 92, 10, 0.09);
+      --warn-ink: #8C4A08;
+      color-scheme: light;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      line-height: 1.55;
+      font-size: 15.5px;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    code {
+      font-family: var(--mono);
+      font-size: 0.88em;
+      background: var(--surface-2);
+      padding: 1px 5px;
+      border-radius: 3px;
+    }
+
+    .wrap {
+      width: 100%;
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Topbar */
+    .topbar {
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 60px;
+      gap: 16px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+
+    .brand-mark { width: 22px; height: 22px; display: block; flex-shrink: 0; }
+    .brand-dot { color: var(--accent); }
+
+    .nav-group { display: flex; align-items: center; gap: 22px; }
+    .nav-links { display: flex; align-items: center; gap: 22px; }
+
+    .nav-link {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-2);
+      padding: 6px 0;
+      transition: color 120ms ease;
+    }
+
+    .nav-link:hover { color: var(--ink); }
+    .nav-link.active { color: var(--accent); }
+
+    .theme-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: var(--surface-1);
+      color: var(--ink-2);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .theme-btn:hover {
+      background: var(--surface-2);
+      border-color: var(--border-strong);
+      color: var(--ink);
+    }
+
+    .theme-btn svg {
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      stroke-width: 2.1;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .icon-sun { display: block; }
+    .icon-moon { display: none; }
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) .icon-sun { display: none; }
+      :root:not([data-theme="dark"]) .icon-moon { display: block; }
+    }
+    :root[data-theme="light"] .icon-sun { display: none; }
+    :root[data-theme="light"] .icon-moon { display: block; }
+
+    /* Intro & Caveats */
+    .page-head {
+      padding: 36px 0 24px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .eyebrow {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-3);
+      margin: 0 0 10px;
+    }
+
+    h1 {
+      margin: 0 0 12px;
+      font-size: clamp(1.85rem, 3.4vw, 2.55rem);
+      line-height: 1.1;
+      letter-spacing: -0.03em;
+      font-weight: 700;
+    }
+
+    .lead {
+      margin: 0;
+      color: var(--ink-2);
+      max-width: 68ch;
+      font-size: 15px;
+    }
+
+    .lead a {
+      color: var(--accent);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .caveats-section {
+      padding: 24px 0 28px;
+    }
+
+    .caveats-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 16px;
+    }
+
+    .disclosure-box {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 20px;
+    }
+
+    .disclosure-box h2 {
+      margin: 0 0 12px;
+      font-size: 14px;
+      font-family: var(--mono);
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .disclosure-box h2 .mark {
+      width: 7px;
+      height: 7px;
+      border-radius: 2px;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .disclosure-box h2 .mark-muted {
+      background: var(--ink-3);
+    }
+
+    .disclosure-list {
+      margin: 0;
+      padding: 0 0 0 16px;
+      color: var(--ink-2);
+      font-size: 13.5px;
+      line-height: 1.55;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .disclosure-list li {
+      margin-bottom: 8px;
+    }
+
+    .disclosure-list li:last-child {
+      margin-bottom: 0;
+    }
+
+    .disclosure-list strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    /* Suite Explorer */
+    .explorer {
+      padding: 4px 0 48px;
+    }
+
+    .tabs-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 4px;
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 20px;
+    }
+
+    .tab-btn {
+      flex: 1 1 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 38px;
+      padding: 8px 14px;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--ink-2);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+      white-space: nowrap;
+    }
+
+    .tab-btn:hover {
+      color: var(--ink);
+      background: var(--surface-2);
+    }
+
+    .tab-btn[aria-selected="true"] {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .pill-group {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 3px;
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+    }
+
+    .pill-btn {
+      min-height: 30px;
+      padding: 4px 10px;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--ink-2);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+    }
+
+    .pill-btn:hover {
+      color: var(--ink);
+      background: var(--surface-2);
+    }
+
+    .pill-btn.active {
+      background: var(--surface-2);
+      border-color: var(--border-strong);
+      color: var(--ink);
+    }
+
+    .select-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .select-label {
+      font-family: var(--mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-3);
+    }
+
+    .workload-select {
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 5px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-1);
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 12px;
+      cursor: pointer;
+      max-width: 100%;
+    }
+
+    .meta-banner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 16px;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      margin-bottom: 16px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--ink-2);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--surface-1);
+      color: var(--ink-2);
+      white-space: nowrap;
+    }
+
+    .badge-warn {
+      background: var(--warn-bg);
+      border-color: transparent;
+      color: var(--warn-ink);
+    }
+
+    .badge-accent {
+      background: var(--accent-soft);
+      border-color: transparent;
+      color: var(--accent);
+    }
+
+    /* Bar Chart */
+    .chart-card {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+    }
+
+    .chart-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .chart-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--ink);
+      margin: 0;
+    }
+
+    .chart-unit {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--ink-3);
+    }
+
+    .bar-list {
+      display: grid;
+      gap: 9px;
+    }
+
+    .bar-row {
+      display: grid;
+      grid-template-columns: 152px minmax(0, 1fr) 128px;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .bar-name {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      color: var(--ink-2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .bar-row.is-ferro .bar-name {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .bar-track {
+      height: 18px;
+      background: var(--bar-track);
+      border-radius: 3px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 3px;
+      background: var(--bar-other);
+      min-width: 2px;
+    }
+
+    .bar-row.is-leader .bar-fill {
+      background: var(--bar-leader);
+    }
+
+    .bar-row.is-ferro .bar-fill {
+      background: var(--accent);
+    }
+
+    .bar-val {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      text-align: right;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .bar-row.is-ferro .bar-val {
+      font-weight: 600;
+    }
+
+    /* Data Table */
+    .table-wrap {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-x: auto;
+      background: var(--bg);
+      margin-bottom: 16px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    th, td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      white-space: nowrap;
+    }
+
+    th {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--ink-3);
+      background: var(--surface-1);
+    }
+
+    th.num, td.num {
+      text-align: right;
+      font-family: var(--mono);
+    }
+
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    tbody tr.row-ferro {
+      background: var(--accent-soft);
+    }
+
+    tbody tr.row-ferro td:nth-child(2),
+    tbody tr.row-ferro td:first-child {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .err-cell {
+      color: var(--warn-ink);
+    }
+
+    .suite-note {
+      font-size: 13px;
+      color: var(--ink-2);
+      line-height: 1.55;
+      margin: 0;
+      max-width: 78ch;
+    }
+
+    /* Notice / Loading / Local Fallback */
+    .notice-box {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px 22px;
+      color: var(--ink-2);
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    .notice-box strong {
+      color: var(--ink);
+    }
+
+    .notice-box ul {
+      margin: 10px 0 0;
+      padding-left: 18px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    .footprint-block {
+      margin-top: 24px;
+    }
+
+    .footprint-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .footprint-head h3 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    /* Footer */
+    .footer {
+      border-top: 1px solid var(--border);
+      padding: 20px 0 28px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--ink-3);
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px 24px;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+
+    .footer-links a:hover { color: var(--ink); }
+
+    @media (max-width: 860px) {
+      .caveats-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .bar-row {
+        grid-template-columns: 124px minmax(0, 1fr) 104px;
+        gap: 8px;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .wrap { padding: 0 16px; }
+
+      .topbar-inner {
+        flex-wrap: wrap;
+        padding: 10px 0;
+        gap: 8px;
+      }
+
+      .nav-group {
+        width: 100%;
+        justify-content: space-between;
+        gap: 12px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .nav-links { gap: 14px; flex-wrap: wrap; }
+
+      .page-head { padding: 24px 0 18px; }
+
+      .disclosure-box { padding: 15px 16px; }
+
+      .chart-card { padding: 14px 14px; }
+
+      .bar-row {
+        grid-template-columns: 104px minmax(0, 1fr) 92px;
+        gap: 8px;
+      }
+
+      .bar-name, .bar-val { font-size: 11.5px; }
+
+      th, td { padding: 8px 10px; font-size: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="../" aria-label="ferro-http home">
+        <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="1.25" y="1.25" width="21.5" height="21.5" rx="4" fill="none" stroke="currentColor" stroke-opacity="0.24" stroke-width="1.5" />
+          <path d="M6.5 7h10.5M6.5 12.2h8M6.5 7v10.5" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="square" />
+          <rect x="15.5" y="15.2" width="3.2" height="3.2" rx="0.8" fill="var(--accent)" />
+        </svg>
+        <span>ferro-http<span class="brand-dot">.</span></span>
+      </a>
+      <div class="nav-group">
+        <nav class="nav-links" aria-label="Primary">
+          <a class="nav-link" href="../guide/">Guide</a>
+          <a class="nav-link active" href="./" aria-current="page">Benchmarks</a>
+          <a class="nav-link" href="https://docs.rs/ferro-http" rel="noopener">Docs.rs</a>
+          <a class="nav-link" href="https://github.com/vardan-developer/ferro-http" rel="noopener">GitHub</a>
+        </nav>
+        <button class="theme-btn" id="theme-toggle" type="button" aria-label="Switch color theme" title="Switch color theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20.2 14.5A8.2 8.2 0 1 1 9.5 3.8a6.5 6.5 0 0 0 10.7 10.7Z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow">Self-Run &middot; GCP 12-vCPU Ice Lake &middot; Raw JSON Artifacts</p>
+        <h1>Benchmarks</h1>
+        <p class="lead">
+          All three suites were self-run by the author on temporary 12-vCPU Intel Xeon Ice Lake Spot VMs (<code>n2-custom-12-24576</code>). They are not official upstream leaderboard runs and have not been third-party audited. Every chart below is computed live from the archived JSON files in <a href="https://github.com/vardan-developer/ferro-http/tree/main/benchmarks/harness" rel="noopener">benchmarks/harness/</a>.
+        </p>
+      </div>
+    </section>
+
+    <section class="caveats-section" aria-label="Methodology, caveats, and losses">
+      <div class="wrap caveats-grid">
+        <div class="disclosure-box">
+          <h2><span class="mark" aria-hidden="true"></span>Where ferro-http loses</h2>
+          <ol class="disclosure-list">
+            <li><strong>TechEmpower <code>/plaintext</code>:</strong> <code>may-minihttp</code> leads raw peak by <strong>+9.7%</strong> (3,391,831 vs 3,092,201 req/s at c=1024), while recording 3,360 read errors at c=16384 vs 0 errors for <code>ferro-http</code>.</li>
+            <li><strong><code>web-frameworks</code>:</strong> <code>rust/may_minihttp</code> leads overall peak on all three routes at c=64. <code>ferro-http</code> overtakes it on <code>GET /</code> and <code>GET /user/:id</code> at c=256 and leads all 6 frameworks at c=512.</li>
+            <li><strong>12-workload suite:</strong> <code>hyper 1.x</code> wins <strong>3 of 11 contested workloads</strong> &mdash; HTTPS H1 (+3.8%), HTTPS 128 KiB streaming (+7.9%), and HTTPS 1 MiB upload (+5.7%; <code>axum</code> +4.5%).</li>
+          </ol>
+        </div>
+
+        <div class="disclosure-box">
+          <h2><span class="mark mark-muted" aria-hidden="true"></span>Methodology &amp; caveats</h2>
+          <ul class="disclosure-list">
+            <li><strong>Single-run Part 3 (<code>n=1 &times; 8s</code>):</strong> 2s warmup + 8s sample with no multi-run variance. Narrow margins (&plusmn;4&ndash;5%) sit inside single-run noise.</li>
+            <li><strong>Cumulative <code>VmHWM</code> RSS (W2&ndash;W8, W10):</strong> Reused TLS server processes carry prior high-water marks (e.g., <code>hyper</code> 720.4 MB comes from <code>tokio::fs::read</code> in W6). W1, W9, W11, W12 used fresh processes.</li>
+            <li><strong>Runtime <code>dlopen</code> &amp; transport differences:</strong> <code>ferro-http</code> loads system OpenSSL 3 / compression via <code>dlopen</code> (excluded from its 1.68 MB binary) and uses Linux kTLS for H2 / static <code>sendfile</code>.</li>
+            <li><strong>Upstream Docker build failures:</strong> <code>ntex-neon-uring</code> (Part 1, Rust 1.93) and <code>go/fasthttp</code> (Part 2, BuildKit <code>--mount=type=cache</code>) failed upstream builds and are excluded.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="explorer" aria-label="Interactive benchmark explorer">
+      <div class="wrap">
+        <div class="tabs-bar" role="tablist" aria-label="Benchmark suites">
+          <button class="tab-btn" role="tab" id="tab-tfb" aria-selected="true" data-suite="tfb">1. TechEmpower ./tfb</button>
+          <button class="tab-btn" role="tab" id="tab-wf" aria-selected="false" data-suite="wf">2. web-frameworks</button>
+          <button class="tab-btn" role="tab" id="tab-gcp" aria-selected="false" data-suite="gcp">3. 12-Workload Full-Stack</button>
+        </div>
+
+        <div id="suite-root">
+          <div class="notice-box" id="loading-box">Loading raw JSON benchmark datasets from <code>../data/</code>&hellip;</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <span>ferro-http &middot; v0.1.0 &middot; MIT License</span>
+      <div class="footer-links">
+        <a href="../">Home</a>
+        <a href="../guide/">Guide</a>
+        <a href="https://github.com/vardan-developer/ferro-http/blob/main/BENCHMARKS.md" rel="noopener">BENCHMARKS.md</a>
+        <a href="https://github.com/vardan-developer/ferro-http/tree/main/benchmarks/harness" rel="noopener">Harness Source</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var toggle = document.getElementById('theme-toggle');
+      function currentTheme() {
+        var explicit = root.getAttribute('data-theme');
+        if (explicit === 'dark' || explicit === 'light') return explicit;
+        return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      }
+      if (toggle) {
+        toggle.addEventListener('click', function () {
+          var next = currentTheme() === 'dark' ? 'light' : 'dark';
+          root.setAttribute('data-theme', next);
+          try { localStorage.setItem('ferro-theme', next); } catch (_) {}
+        });
+      }
+
+      var FILES = {
+        tfb: 'techempower_tfb_results.json',
+        wf: 'web_frameworks_results.json',
+        gcp: 'gcp_12vcpu_12workloads_results.json'
+      };
+
+      var state = {
+        suite: 'tfb',
+        tfbTest: 'json',
+        tfbTier: 'peak',
+        wfRoute: '_',
+        wfTier: 'peak',
+        gcpWorkload: 'https_h2',
+        data: { tfb: null, wf: null, gcp: null },
+        error: null
+      };
+
+      var WORKLOAD_META = {
+        h1_plain:          { label: 'W1 · Plaintext HTTP/1.1 (GET /health)', metric: 'rps', unit: 'req/s', cmd: 'wrk -t6 -c400 -d8s', rssMode: 'Fresh Process VmHWM', status: 'ferro #1' },
+        https_h1:          { label: 'W2 · HTTPS TLS 1.3 HTTP/1.1 (GET /health)', metric: 'rps', unit: 'req/s', cmd: 'wrk -t6 -c400 -d8s', rssMode: 'Cumulative VmHWM', status: 'hyper #1 (+3.8%)' },
+        https_json:        { label: 'W3 · HTTPS TLS 1.3 JSON (POST /json)', metric: 'rps', unit: 'req/s', cmd: 'wrk -t6 -c400 -d8s', rssMode: 'Cumulative VmHWM', status: 'ferro #1' },
+        https_h2:          { label: 'W4 · HTTPS HTTP/2 Multiplexed (h2)', metric: 'rps', unit: 'req/s', cmd: 'h2load -t6 -c120 -m64 -D8', rssMode: 'Cumulative VmHWM', status: 'ferro #1 (kTLS)' },
+        https_static_512k: { label: 'W5 · HTTPS Static File 512 KiB', metric: 'gb_sec', unit: 'GB/s', cmd: 'wrk -t6 -c128 -d8s', rssMode: 'Cumulative VmHWM', status: 'ferro #1 (sendfile)' },
+        https_static_4m:   { label: 'W6 · HTTPS Static File 4 MiB', metric: 'gb_sec', unit: 'GB/s', cmd: 'wrk -t6 -c64 -d8s', rssMode: 'Cumulative VmHWM', status: 'ferro #1 (sendfile)' },
+        https_stream_128k: { label: 'W7 · HTTPS 128 KiB Chunked Stream', metric: 'rps', unit: 'req/s', cmd: 'wrk -t6 -c128 -d8s (16x8 KiB)', rssMode: 'Cumulative VmHWM', status: 'hyper #1 (+7.9%)' },
+        https_sse:         { label: 'W8 · HTTPS Live SSE (50 events/stream)', metric: 'events_sec', unit: 'events/s', cmd: 'ferro_loadgen sse (64 clients × 8s)', rssMode: 'Cumulative VmHWM', status: 'ferro #1' },
+        https_upload_1m:   { label: 'W9 · HTTPS 1 MiB Streaming Upload', metric: 'rps', unit: 'uploads/s', cmd: '32 concurrent × 8s', rssMode: 'Fresh Process VmHWM', status: 'hyper #1 (+5.7%)' },
+        wss_echo:          { label: 'W10 · WSS TLS 1.3 WebSockets Echo', metric: 'msg_sec', unit: 'msg/s', cmd: '120 conns × 2,000 msgs', rssMode: 'Cumulative VmHWM', status: 'ferro #1' },
+        reverse_proxy:     { label: 'W11 · Reverse Proxy (4w edge -> 2w up)', metric: 'rps', unit: 'req/s', cmd: 'wrk -t6 -c200 -d8s', rssMode: 'Fresh Process VmHWM', status: 'ferro #1 (+35.8% vs nginx)' },
+        https_h3_quic:     { label: 'W12 · HTTP/3 QUIC over UDP TLS 1.3', metric: 'rps', unit: 'req/s', cmd: '24 clients × 16-stream mux', rssMode: 'Fresh Process VmHWM', status: 'uncontested (ferro only)', uncontested: true }
+      };
+
+      var PROVIDER_LABELS = {
+        ferro: 'ferro-http',
+        hyper: 'hyper 1.x',
+        axum: 'axum 0.8',
+        actix: 'actix-web 4',
+        nginx: 'nginx 1.30',
+        go: 'Go 1.26',
+        bun: 'Bun 1.4.5',
+        node: 'Node.js v22'
+      };
+
+      var WF_ROUTES = {
+        '_': 'GET /',
+        '_user_00000042': 'GET /user/:id',
+        '_user': 'POST /user'
+      };
+
+      function fmtInt(n) {
+        return Math.round(n).toLocaleString('en-US');
+      }
+
+      function fmtMetric(val, unit) {
+        if (unit === 'GB/s') return Number(val).toFixed(2) + ' GB/s';
+        if (unit === 'uploads/s') return Number(val).toFixed(1) + ' /s';
+        return fmtInt(val);
+      }
+
+      function fmtMs(ms) {
+        if (ms == null || isNaN(ms)) return '—';
+        return Number(ms).toFixed(ms < 10 ? 2 : 1) + ' ms';
+      }
+
+      function esc(s) {
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      function fetchJsonWithFallback(filename) {
+        var primary = '../data/' + filename;
+        var secondary = '../benchmarks/' + filename;
+        return fetch(primary).then(function (res) {
+          if (res.ok) return res.json();
+          return fetch(secondary).then(function (res2) {
+            if (!res2.ok) throw new Error('HTTP ' + res.status + ' for ' + primary);
+            return res2.json();
+          });
+        });
+      }
+
+      function renderFallbackNotice() {
+        var isFile = window.location.protocol === 'file:';
+        return (
+          '<div class="notice-box">' +
+            '<strong>Raw JSON benchmark data could not be fetched' + (isFile ? ' over <code>file://</code>' : '') + '.</strong><br />' +
+            (isFile
+              ? 'Browsers block <code>fetch()</code> on local <code>file://</code> pages due to CORS. Serve the site over HTTP (for example <code>python3 -m http.server</code> in the built site directory) or view the published GitHub Pages site to load live charts from:'
+              : 'Ensure the three raw JSON files are present alongside this page at:') +
+            '<ul>' +
+              '<li>../data/techempower_tfb_results.json</li>' +
+              '<li>../data/web_frameworks_results.json</li>' +
+              '<li>../data/gcp_12vcpu_12workloads_results.json</li>' +
+            '</ul>' +
+          '</div>'
+        );
+      }
+
+      function renderBars(rows, title, unit) {
+        var maxVal = rows.reduce(function (m, r) { return Math.max(m, r.value); }, 0) || 1;
+        var html = '<div class="chart-card">';
+        html += '<div class="chart-title-row"><h3 class="chart-title">' + esc(title) + '</h3><span class="chart-unit">' + esc(unit) + ' &middot; higher is better</span></div>';
+        html += '<div class="bar-list">';
+        rows.forEach(function (r, idx) {
+          var pct = Math.max(1, (r.value / maxVal) * 100);
+          var cls = 'bar-row' + (r.isFerro ? ' is-ferro' : (idx === 0 ? ' is-leader' : ''));
+          html += '<div class="' + cls + '">';
+          html += '<div class="bar-name" title="' + esc(r.name) + '">' + esc(r.name) + '</div>';
+          html += '<div class="bar-track"><div class="bar-fill" style="width:' + pct.toFixed(2) + '%"></div></div>';
+          html += '<div class="bar-val">' + esc(fmtMetric(r.value, unit)) + '</div>';
+          html += '</div>';
+        });
+        html += '</div></div>';
+        return html;
+      }
+
+      function renderTfb() {
+        var tfb = state.data.tfb;
+        var test = state.tfbTest;
+        var levels = test === 'json' ? tfb.concurrencyLevels : tfb.pipelineConcurrencyLevels;
+        var raw = tfb.rawData[test] || {};
+        var duration = tfb.duration || 15;
+
+        if (state.tfbTier !== 'peak' && levels.indexOf(Number(state.tfbTier)) === -1) {
+          state.tfbTier = 'peak';
+        }
+
+        var rows = Object.keys(raw).map(function (fw) {
+          var arr = raw[fw] || [];
+          var tiers = arr.map(function (entry, i) {
+            var secs = (entry.endTime && entry.startTime && entry.endTime > entry.startTime)
+              ? (entry.endTime - entry.startTime)
+              : duration;
+            var rps = entry.totalRequests / secs;
+            var errs = (entry.connect || 0) + (entry.read || 0) + (entry.write || 0) + (entry.timeout || 0);
+            return {
+              c: levels[i],
+              rps: rps,
+              avg: entry.latencyAvg || '—',
+              max: entry.latencyMax || '—',
+              errs: errs,
+              read: entry.read || 0,
+              timeout: entry.timeout || 0
+            };
+          });
+          var totalErrs = tiers.reduce(function (s, t) { return s + t.errs; }, 0);
+          var totalRead = tiers.reduce(function (s, t) { return s + t.read; }, 0);
+          var totalTimeout = tiers.reduce(function (s, t) { return s + t.timeout; }, 0);
+
+          var chosen;
+          if (state.tfbTier === 'peak') {
+            chosen = tiers.reduce(function (best, t) { return (!best || t.rps > best.rps) ? t : best; }, null);
+          } else {
+            var targetC = Number(state.tfbTier);
+            chosen = tiers.filter(function (t) { return t.c === targetC; })[0] || tiers[0];
+          }
+
+          var errText = '0';
+          if (test === 'json') {
+            errText = (tfb.verify && tfb.verify[fw] && tfb.verify[fw].json) ? ('verify: ' + tfb.verify[fw].json) : '—';
+          } else if (state.tfbTier === 'peak') {
+            if (totalErrs > 0) {
+              var kinds = [];
+              if (totalRead) kinds.push('read');
+              if (totalTimeout) kinds.push('timeout');
+              errText = fmtInt(totalErrs) + (kinds.length ? ' (' + kinds.join('/') + ')' : '');
+            }
+          } else if (chosen && chosen.errs > 0) {
+            errText = fmtInt(chosen.errs);
+          }
+
+          return {
+            name: fw,
+            isFerro: fw === 'ferro-http',
+            value: chosen ? chosen.rps : 0,
+            tier: chosen ? ('c=' + chosen.c) : '—',
+            avg: chosen ? chosen.avg : '—',
+            max: chosen ? chosen.max : '—',
+            errCount: test === 'json' ? 0 : (state.tfbTier === 'peak' ? totalErrs : (chosen ? chosen.errs : 0)),
+            errText: errText
+          };
+        });
+
+        rows.sort(function (a, b) { return b.value - a.value; });
+
+        var controls = '<div class="controls-row">';
+        controls += '<div class="pill-group" role="group" aria-label="TFB test type">';
+        controls += '<button class="pill-btn' + (test === 'json' ? ' active' : '') + '" data-tfb-test="json">/json</button>';
+        controls += '<button class="pill-btn' + (test === 'plaintext' ? ' active' : '') + '" data-tfb-test="plaintext">/plaintext (16x pipeline)</button>';
+        controls += '</div>';
+
+        controls += '<div class="pill-group" role="group" aria-label="Concurrency tier">';
+        controls += '<button class="pill-btn' + (state.tfbTier === 'peak' ? ' active' : '') + '" data-tfb-tier="peak">Peak</button>';
+        levels.forEach(function (c) {
+          controls += '<button class="pill-btn' + (String(state.tfbTier) === String(c) ? ' active' : '') + '" data-tfb-tier="' + c + '">c=' + c + '</button>';
+        });
+        controls += '</div></div>';
+
+        var meta = '<div class="meta-banner">';
+        meta += '<span>TechEmpower ./tfb &middot; ' + (test === 'json' ? 'JSON serialization' : '16x pipelined plaintext') + ' &middot; ' + duration + 's per tier</span>';
+        meta += '<span class="badge">' + (state.tfbTier === 'peak' ? 'Peak tier per framework' : 'Fixed concurrency c=' + state.tfbTier) + '</span>';
+        meta += '</div>';
+
+        var bars = renderBars(rows, 'TechEmpower /' + test + ' (' + (state.tfbTier === 'peak' ? 'Peak Req/s' : 'c=' + state.tfbTier) + ')', 'req/s');
+
+        var tbl = '<div class="table-wrap"><table><thead><tr>';
+        tbl += '<th class="num">#</th><th>Framework</th><th class="num">Req/s</th><th class="num">Tier</th><th class="num">Avg Lat</th><th class="num">Max Lat</th><th class="num">' + (test === 'json' ? 'Verify' : (state.tfbTier === 'peak' ? 'Total Errors' : 'Tier Errors')) + '</th>';
+        tbl += '</tr></thead><tbody>';
+        rows.forEach(function (r, idx) {
+          tbl += '<tr class="' + (r.isFerro ? 'row-ferro' : '') + '">';
+          tbl += '<td class="num">' + (idx + 1) + '</td>';
+          tbl += '<td>' + esc(r.name) + '</td>';
+          tbl += '<td class="num">' + fmtInt(r.value) + '</td>';
+          tbl += '<td class="num">' + esc(r.tier) + '</td>';
+          tbl += '<td class="num">' + esc(r.avg) + '</td>';
+          tbl += '<td class="num">' + esc(r.max) + '</td>';
+          tbl += '<td class="num' + (r.errCount > 0 ? ' err-cell' : '') + '">' + esc(r.errText) + '</td>';
+          tbl += '</tr>';
+        });
+        tbl += '</tbody></table></div>';
+
+        var note = '<p class="suite-note">Source: <code>techempower_tfb_results.json</code>. All 9 running frameworks passed <code>./tfb --mode verify</code>. <code>ntex-neon-uring</code> failed its upstream Docker build on Rust 1.93. Note: in Peak view, latency columns belong to each framework\'s own peak concurrency tier.</p>';
+
+        return controls + meta + bars + tbl + note;
+      }
+
+      function renderWf() {
+        var wf = state.data.wf;
+        var route = state.wfRoute;
+        var tier = state.wfTier;
+        var tiers = ['64', '256', '512'];
+
+        var rows = [];
+        Object.keys(wf).forEach(function (fw) {
+          var fwData = wf[fw] || {};
+          var samples = [];
+          tiers.forEach(function (t) {
+            if (fwData[t] && fwData[t][route] && typeof fwData[t][route].achieved_rate === 'number') {
+              samples.push({ t: t, d: fwData[t][route] });
+            }
+          });
+          if (!samples.length) return;
+
+          var chosen;
+          if (tier === 'peak') {
+            chosen = samples.reduce(function (best, s) { return (!best || s.d.achieved_rate > best.d.achieved_rate) ? s : best; }, null);
+          } else {
+            chosen = samples.filter(function (s) { return s.t === tier; })[0];
+          }
+          if (!chosen) return;
+
+          var e = chosen.d.errors || {};
+          var errs = (e.connect || 0) + (e.read || 0) + (e.write || 0) + (e.timeout || 0) + (e.deadline || 0) + (e.non_2xx_3xx || 0);
+          var lat = chosen.d.latency_us || {};
+          rows.push({
+            name: fw,
+            isFerro: fw === 'rust/ferro-http',
+            value: chosen.d.achieved_rate,
+            tier: 'c=' + chosen.t,
+            p50: lat.p50 != null ? lat.p50 / 1000 : null,
+            p99: lat.p99 != null ? lat.p99 / 1000 : null,
+            p999: lat.p99_9 != null ? lat.p99_9 / 1000 : null,
+            errs: errs
+          });
+        });
+
+        rows.sort(function (a, b) { return b.value - a.value; });
+
+        var controls = '<div class="controls-row">';
+        controls += '<div class="pill-group" role="group" aria-label="Route">';
+        Object.keys(WF_ROUTES).forEach(function (rk) {
+          controls += '<button class="pill-btn' + (route === rk ? ' active' : '') + '" data-wf-route="' + rk + '">' + esc(WF_ROUTES[rk]) + '</button>';
+        });
+        controls += '</div>';
+
+        controls += '<div class="pill-group" role="group" aria-label="Concurrency">';
+        controls += '<button class="pill-btn' + (tier === 'peak' ? ' active' : '') + '" data-wf-tier="peak">Peak</button>';
+        tiers.forEach(function (t) {
+          controls += '<button class="pill-btn' + (tier === t ? ' active' : '') + '" data-wf-tier="' + t + '">c=' + t + '</button>';
+        });
+        controls += '</div></div>';
+
+        var meta = '<div class="meta-banner">';
+        meta += '<span>the-benchmarker/web-frameworks &middot; zrk 3.0.5 (--plain --closed, 15s) &middot; ' + esc(WF_ROUTES[route]) + '</span>';
+        meta += '<span class="badge">CPUs 0&ndash;3 server / 4&ndash;11 zrk</span>';
+        meta += '</div>';
+
+        var bars = renderBars(rows, 'web-frameworks — ' + WF_ROUTES[route] + ' (' + (tier === 'peak' ? 'Peak Req/s' : 'c=' + tier) + ')', 'req/s');
+
+        var tbl = '<div class="table-wrap"><table><thead><tr>';
+        tbl += '<th class="num">#</th><th>Framework</th><th class="num">Req/s</th><th class="num">Tier</th><th class="num">p50</th><th class="num">p99</th><th class="num">p99.9</th><th class="num">Errors</th>';
+        tbl += '</tr></thead><tbody>';
+        rows.forEach(function (r, idx) {
+          tbl += '<tr class="' + (r.isFerro ? 'row-ferro' : '') + '">';
+          tbl += '<td class="num">' + (idx + 1) + '</td>';
+          tbl += '<td>' + esc(r.name) + '</td>';
+          tbl += '<td class="num">' + fmtInt(r.value) + '</td>';
+          tbl += '<td class="num">' + esc(r.tier) + '</td>';
+          tbl += '<td class="num">' + fmtMs(r.p50) + '</td>';
+          tbl += '<td class="num">' + fmtMs(r.p99) + '</td>';
+          tbl += '<td class="num">' + fmtMs(r.p999) + '</td>';
+          tbl += '<td class="num' + (r.errs > 0 ? ' err-cell' : '') + '">' + fmtInt(r.errs) + '</td>';
+          tbl += '</tr>';
+        });
+        tbl += '</tbody></table></div>';
+
+        var note = '<p class="suite-note">Source: <code>web_frameworks_results.json</code>. All 6 completed frameworks passed the Cucumber verification suite with 0 errors. <code>go/fasthttp</code> is empty in the raw JSON because its upstream Dockerfile requires BuildKit <code>--mount=type=cache</code>.</p>';
+
+        return controls + meta + bars + tbl + note;
+      }
+
+      function renderGcp() {
+        var gcp = state.data.gcp;
+        var wkKey = state.gcpWorkload;
+        var wMeta = WORKLOAD_META[wkKey] || WORKLOAD_META.https_h2;
+        var wkData = (gcp.workloads && gcp.workloads[wkKey]) || {};
+
+        var rows = Object.keys(wkData).map(function (prov) {
+          var d = wkData[prov];
+          var val = d[wMeta.metric] != null ? d[wMeta.metric] : (d.rps || 0);
+          return {
+            key: prov,
+            name: PROVIDER_LABELS[prov] || prov,
+            isFerro: prov === 'ferro',
+            value: val,
+            rps: d.rps,
+            gbSec: d.gb_sec,
+            streamsSec: d.streams_sec,
+            p50: d.p50_ms != null ? d.p50_ms : d.mean_ms,
+            isMean: d.p50_ms == null && d.mean_ms != null,
+            p99: d.p99_ms,
+            max: d.max_ms,
+            rss: d.rss_mb
+          };
+        });
+
+        rows.sort(function (a, b) { return b.value - a.value; });
+
+        var controls = '<div class="controls-row">';
+        controls += '<div class="select-wrap"><label class="select-label" for="wk-select">Workload</label>';
+        controls += '<select class="workload-select" id="wk-select">';
+        Object.keys(WORKLOAD_META).forEach(function (k) {
+          var m = WORKLOAD_META[k];
+          controls += '<option value="' + k + '"' + (k === wkKey ? ' selected' : '') + '>' + esc(m.label) + ' [' + esc(m.status) + ']</option>';
+        });
+        controls += '</select></div>';
+        controls += '<div style="display:flex;gap:8px;flex-wrap:wrap;">';
+        if (wMeta.uncontested) {
+          controls += '<span class="badge badge-warn">Uncontested baseline &middot; ferro-http only</span>';
+        } else {
+          controls += '<span class="badge' + (wMeta.status.indexOf('ferro') === 0 ? ' badge-accent' : '') + '">' + esc(wMeta.status) + '</span>';
+        }
+        controls += '<span class="badge' + (wMeta.rssMode.indexOf('Cumulative') === 0 ? ' badge-warn' : '') + '">' + esc(wMeta.rssMode) + '</span>';
+        controls += '</div></div>';
+
+        var meta = '<div class="meta-banner">';
+        meta += '<span>' + esc(wMeta.cmd) + ' &middot; n=1 &times; 8s (2s warmup)</span>';
+        meta += '<span>Host: Linux ' + esc(gcp.meta.kernel) + ' &middot; ' + esc(gcp.meta.vcpus) + ' vCPUs</span>';
+        meta += '</div>';
+
+        var bars = renderBars(rows, wMeta.label, wMeta.unit);
+
+        var hasGb = rows.some(function (r) { return r.gbSec != null; });
+        var hasP99 = rows.some(function (r) { return r.p99 != null; });
+        var useMean = rows.some(function (r) { return r.isMean; });
+
+        var tbl = '<div class="table-wrap"><table><thead><tr>';
+        tbl += '<th class="num">#</th><th>Provider</th><th class="num">' + esc(wMeta.unit) + '</th>';
+        if (hasGb && wMeta.metric !== 'gb_sec') tbl += '<th class="num">GB/s</th>';
+        if (wMeta.metric === 'gb_sec') tbl += '<th class="num">Req/s</th>';
+        tbl += '<th class="num">' + (useMean ? 'Mean Lat' : 'p50') + '</th>';
+        if (hasP99) tbl += '<th class="num">p99</th>';
+        tbl += '<th class="num">Max Lat</th><th class="num">' + esc(wMeta.rssMode) + '</th>';
+        tbl += '</tr></thead><tbody>';
+        rows.forEach(function (r, idx) {
+          tbl += '<tr class="' + (r.isFerro ? 'row-ferro' : '') + '">';
+          tbl += '<td class="num">' + (idx + 1) + '</td>';
+          tbl += '<td>' + esc(r.name) + '</td>';
+          tbl += '<td class="num">' + esc(fmtMetric(r.value, wMeta.unit)) + '</td>';
+          if (hasGb && wMeta.metric !== 'gb_sec') tbl += '<td class="num">' + (r.gbSec != null ? Number(r.gbSec).toFixed(r.gbSec < 1 ? 3 : 2) : '—') + '</td>';
+          if (wMeta.metric === 'gb_sec') tbl += '<td class="num">' + (r.rps != null ? fmtInt(r.rps) : '—') + '</td>';
+          tbl += '<td class="num">' + fmtMs(r.p50) + '</td>';
+          if (hasP99) tbl += '<td class="num">' + fmtMs(r.p99) + '</td>';
+          tbl += '<td class="num">' + fmtMs(r.max) + '</td>';
+          tbl += '<td class="num">' + (r.rss != null ? Number(r.rss).toFixed(1) + ' MB' : '—') + '</td>';
+          tbl += '</tr>';
+        });
+        tbl += '</tbody></table></div>';
+
+        var fp = gcp.footprint || {};
+        var fpHtml = '<div class="footprint-block"><div class="footprint-head"><h3>Binary Footprint &amp; Crate / Module Dependencies</h3><span class="chart-unit">From gcp_12vcpu_12workloads_results.json</span></div>';
+        fpHtml += '<div class="table-wrap"><table><thead><tr><th>Provider</th><th class="num">Stripped Release Binary</th><th class="num">Crate / Module Deps</th><th>Notes</th></tr></thead><tbody>';
+        Object.keys(fp).forEach(function (k) {
+          var item = fp[k];
+          var isF = k === 'ferro';
+          fpHtml += '<tr class="' + (isF ? 'row-ferro' : '') + '">';
+          fpHtml += '<td>' + esc(PROVIDER_LABELS[k] || k) + '</td>';
+          fpHtml += '<td class="num">' + Number(item.binary_mb).toFixed(2) + ' MB</td>';
+          fpHtml += '<td class="num">' + fmtInt(item.crate_or_mod_deps) + '</td>';
+          fpHtml += '<td>' + (isF ? 'Runtime dlopen for OpenSSL 3, zlib, zstd, brotli' : (k === 'go' ? 'gorilla/websocket' : 'Statically linked / Cargo graph')) + '</td>';
+          fpHtml += '</tr>';
+        });
+        fpHtml += '</tbody></table></div></div>';
+
+        var note = '<p class="suite-note">Source: <code>gcp_12vcpu_12workloads_results.json</code>. Servers pinned to CPUs <code>' + esc(gcp.meta.server_cpus) + '</code>, loadgen to <code>' + esc(gcp.meta.loadgen_cpus) + '</code>. Cumulative <code>VmHWM</code> rows share a TLS server process across W2&ndash;W8 &amp; W10 and are not isolated per-workload RSS figures.</p>';
+
+        return controls + meta + bars + tbl + note + fpHtml;
+      }
+
+      function render() {
+        var container = document.getElementById('suite-root');
+        if (!container) return;
+
+        document.querySelectorAll('.tab-btn').forEach(function (btn) {
+          btn.setAttribute('aria-selected', btn.getAttribute('data-suite') === state.suite ? 'true' : 'false');
+        });
+
+        if (state.error) {
+          container.innerHTML = renderFallbackNotice();
+          return;
+        }
+
+        if (!state.data[state.suite]) {
+          container.innerHTML = '<div class="notice-box">Loading raw JSON benchmark datasets from <code>../data/</code>&hellip;</div>';
+          return;
+        }
+
+        if (state.suite === 'tfb') container.innerHTML = renderTfb();
+        else if (state.suite === 'wf') container.innerHTML = renderWf();
+        else container.innerHTML = renderGcp();
+
+        bindDynamicControls();
+      }
+
+      function bindDynamicControls() {
+        document.querySelectorAll('[data-tfb-test]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            state.tfbTest = el.getAttribute('data-tfb-test');
+            state.tfbTier = 'peak';
+            render();
+          });
+        });
+        document.querySelectorAll('[data-tfb-tier]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            state.tfbTier = el.getAttribute('data-tfb-tier');
+            render();
+          });
+        });
+        document.querySelectorAll('[data-wf-route]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            state.wfRoute = el.getAttribute('data-wf-route');
+            render();
+          });
+        });
+        document.querySelectorAll('[data-wf-tier]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            state.wfTier = el.getAttribute('data-wf-tier');
+            render();
+          });
+        });
+        var sel = document.getElementById('wk-select');
+        if (sel) {
+          sel.addEventListener('change', function () {
+            state.gcpWorkload = sel.value;
+            render();
+          });
+        }
+      }
+
+      document.querySelectorAll('.tab-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          state.suite = btn.getAttribute('data-suite');
+          render();
+        });
+      });
+
+      if (window.location.protocol === 'file:') {
+        state.error = true;
+        render();
+      } else {
+        Promise.all([
+          fetchJsonWithFallback(FILES.tfb),
+          fetchJsonWithFallback(FILES.wf),
+          fetchJsonWithFallback(FILES.gcp)
+        ]).then(function (results) {
+          state.data.tfb = results[0];
+          state.data.wf = results[1];
+          state.data.gcp = results[2];
+          render();
+        }).catch(function () {
+          state.error = true;
+          render();
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

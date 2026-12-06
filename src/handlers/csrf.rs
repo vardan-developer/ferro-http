@@ -70,7 +70,8 @@ impl CsrfProtection {
         let n1 = SEQ.fetch_add(1, Ordering::Relaxed);
         let mut raw = [0u8; 24];
         raw[0..8].copy_from_slice(&mix64(t ^ n1).to_le_bytes());
-        raw[8..16].copy_from_slice(&mix64(t.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ n1).to_le_bytes());
+        raw[8..16]
+            .copy_from_slice(&mix64(t.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ n1).to_le_bytes());
         raw[16..24].copy_from_slice(&mix64(n1.wrapping_mul(0xbf58_476d_1ce4_e5b9)).to_le_bytes());
         let nonce_b64 = base64url_encode(&raw);
         let sig = hmac_sha256(&self.secret, nonce_b64.as_bytes());

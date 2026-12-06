@@ -1,8 +1,23 @@
+//! HTTP/1.1, HTTP/2 (ALPN), TLS 1.2/1.3, and RFC 6455 WebSocket echo & chat-room example.
+//!
+//! Run (plain HTTP/WS on port 8443, or pass `<bind> <cert.pem> <key.pem>` for HTTPS/WSS + HTTP/2):
+//! ```bash
+//! cargo run --example tls_and_ws -- 127.0.0.1:8443
+//! cargo run --example tls_and_ws -- 127.0.0.1:8443 cert.pem key.pem
+//! ```
+//!
+//! Try it:
+//! ```bash
+//! curl -s http://127.0.0.1:8443/health
+//! curl -k --http2 https://127.0.0.1:8443/health
+//! curl -s -X POST http://127.0.0.1:8443/echo -d 'ping'
+//! ```
+
 use std::net::SocketAddr;
 
 use ferro_http::{
-    App, PanicRecovery, Response, ServerConfig, TlsConfig, TlsVersion, WsAccept, WsConn, WsHandler,
-    WsMessage,
+    App, JsonValue, PanicRecovery, Response, ServerConfig, TlsConfig, TlsVersion, WsAccept, WsConn,
+    WsHandler, WsMessage,
 };
 
 struct RoomSession {
@@ -60,11 +75,12 @@ fn main() -> ferro_http::Result<()> {
     app.use_middleware(PanicRecovery);
 
     app.get("/health", |req| {
-        Response::ok().json_raw(format!(
-            r#"{{"ok":true,"tls":{},"alpn":{:?}}}"#,
-            req.is_tls(),
-            req.alpn()
-        ))
+        let body = JsonValue::object()
+            .field("ok", true)
+            .field("tls", req.is_tls())
+            .field("alpn", req.alpn())
+            .build();
+        Response::ok().json(&body)
     })?;
 
     app.post("/echo", |mut req| {

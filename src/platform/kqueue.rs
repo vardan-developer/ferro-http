@@ -15,6 +15,7 @@ pub const EVFILT_USER: i16 = -10;
 pub const EV_ADD: u16 = 0x0001;
 pub const EV_DELETE: u16 = 0x0002;
 pub const EV_ENABLE: u16 = 0x0004;
+#[allow(dead_code)]
 pub const EV_DISABLE: u16 = 0x0008;
 #[allow(dead_code)]
 pub const EV_ONESHOT: u16 = 0x0010;
@@ -48,7 +49,14 @@ impl kevent {
         }
     }
 
-    pub fn new(ident: usize, filter: i16, flags: u16, fflags: u32, data: isize, token: u64) -> Self {
+    pub fn new(
+        ident: usize,
+        filter: i16,
+        flags: u16,
+        fflags: u32,
+        data: isize,
+        token: u64,
+    ) -> Self {
         Self {
             ident,
             filter,
@@ -121,7 +129,14 @@ impl Kqueue {
     }
 
     pub fn add_rw(&self, fd: RawFd, token: u64, want_write: bool) -> io::Result<()> {
-        let r = kevent::new(fd as usize, EVFILT_READ, EV_ADD | EV_ENABLE | EV_CLEAR, 0, 0, token);
+        let r = kevent::new(
+            fd as usize,
+            EVFILT_READ,
+            EV_ADD | EV_ENABLE | EV_CLEAR,
+            0,
+            0,
+            token,
+        );
         if want_write {
             let w = kevent::new(
                 fd as usize,
@@ -137,6 +152,7 @@ impl Kqueue {
         }
     }
 
+    #[allow(dead_code)]
     pub fn set_write(&self, fd: RawFd, token: u64, enable: bool) -> io::Result<()> {
         if enable {
             let ev = kevent::new(

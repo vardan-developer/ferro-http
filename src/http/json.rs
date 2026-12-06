@@ -199,10 +199,7 @@ impl JsonValue {
     pub fn as_u64(&self) -> Option<u64> {
         match self {
             Self::Number(n)
-                if n.is_finite()
-                    && n.fract() == 0.0
-                    && *n >= 0.0
-                    && *n <= u64::MAX as f64 =>
+                if n.is_finite() && n.fract() == 0.0 && *n >= 0.0 && *n <= u64::MAX as f64 =>
             {
                 Some(*n as u64)
             }
@@ -239,11 +236,7 @@ impl JsonValue {
         let Self::Object(entries) = self else {
             return None;
         };
-        entries
-            .iter()
-            .rev()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v)
+        entries.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v)
     }
 
     pub fn get_index(&self, index: usize) -> Option<&JsonValue> {
@@ -621,7 +614,9 @@ impl<'a> Parser<'a> {
 
         let s = std::str::from_utf8(&self.bytes[start..self.pos])
             .map_err(|_| self.err("invalid JSON number"))?;
-        let n = s.parse::<f64>().map_err(|_| self.err("invalid JSON number"))?;
+        let n = s
+            .parse::<f64>()
+            .map_err(|_| self.err("invalid JSON number"))?;
         if !n.is_finite() {
             return Err(self.err("JSON number out of f64 range"));
         }
@@ -630,7 +625,7 @@ impl<'a> Parser<'a> {
 }
 
 // ---------------------------------------------------------------------------
-// Zero-allocation typed JSON scanner & writer (Phase 10.2)
+// Zero-allocation typed JSON scanner & writer
 // ---------------------------------------------------------------------------
 
 /// Streaming, zero-allocation RFC 8259 JSON scanner operating directly over a validated UTF-8 slice.
@@ -1818,4 +1813,86 @@ macro_rules! ferro_json {
             }
         }
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    crate::ferro_json! {
+        #[derive(Debug, PartialEq)]
+        struct Tag {
+            key: String,
+        }
+    }
+
+    crate::ferro_json! {
+        #[derive(Debug, PartialEq)]
+        struct Item {
+            id: u64,
+            name: String,
+            done: bool,
+            note: Option<String>,
+            tags: Vec<Tag>,
+        }
+    }
+
+    #[test]
+    fn ferro_json_roundtrip_and_injection_safe_escaping() {
+        let item = Item {
+            id: 42,
+            name: "a\"b\\c\n\t\u{0007}".to_owned(),
+            done: true,
+            note: None,
+            tags: vec![Tag {
+                key: "café".to_owned(),
+            }],
+        };
+        let encoded = item.to_json_bytes();
+        // Verify raw output is valid JSON and round-trips through both typed and DOM parsers.
+        let dom = JsonValue::parse_bytes(&encoded).expect("valid JSON");
+        assert_eq!(
+            dom.get("name").and_then(JsonValue::as_str),
+            Some(item.name.as_str())
+        );
+        let decoded = Item::from_json_bytes(&encoded).expect("round-trip decode");
+        assert_eq!(decoded, item);
+    }
+
+    #[test]
+    fn ferro_json_rejects_missing_required_field() {
+        let res = Item::from_json_bytes(br#"{"id":1,"done":false,"tags":[]}"#);
+        assert!(res.is_err());
+    }
+
+    #[test]
+    fn parser_rejects_excessive_nesting_depth() {
+        let deep = format!(
+            "{}{}",
+            "[".repeat(MAX_JSON_DEPTH + 10),
+            "]".repeat(MAX_JSON_DEPTH + 10)
+        );
+        assert!(JsonValue::parse_bytes(deep.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn parser_rejects_trailing_garbage_and_invalid_escapes() {
+        assert!(JsonValue::parse_bytes(br#"{"a":1} trailing"#).is_err());
+        assert!(JsonValue::parse_bytes(br#""\x41""#).is_err());
+        assert!(JsonValue::parse_bytes(&[0xFF, 0xFE]).is_err());
+    }
+
+    #[test]
+    fn json_object_builder_and_scanner_parity() {
+        let val = JsonObject::new()
+            .field("ok", true)
+            .field("count", 3i64)
+            .field("msg", "hi")
+            .build();
+        let s = val.to_json_string();
+        let parsed = JsonValue::parse_bytes(s.as_bytes()).unwrap();
+        assert_eq!(parsed.get("ok").and_then(JsonValue::as_bool), Some(true));
+        assert_eq!(parsed.get("count").and_then(JsonValue::as_i64), Some(3));
+        assert_eq!(parsed.get("msg").and_then(JsonValue::as_str), Some("hi"));
+    }
 }

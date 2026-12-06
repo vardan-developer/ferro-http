@@ -1,0 +1,18 @@
+[book]
+title = "ferro-http Guide"
+description = "A practical guide to building web servers and HTTP clients with ferro-http."
+authors = ["Vardan Verma"]
+language = "en"
+src = "docs"
+
+[build]
+build-dir = "book"
+
+[output.html]
+site-url = "/ferro-http/guide/"
+default-theme = "coal"
+preferred-dark-theme = "coal"
+additional-css = ["docs-theme/ferro.css"]
+additional-js = ["docs-theme/ferro.js"]
+git-repository-url = "https://github.com/vardan-developer/ferro-http"
+edit-url-template = "https://github.com/vardan-developer/ferro-http/edit/main/{path}"

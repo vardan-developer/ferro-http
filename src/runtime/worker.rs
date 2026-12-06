@@ -12,9 +12,7 @@ use std::time::Instant;
 
 use crate::async_rt::BoxFuture;
 use crate::config::ServerConfig;
-use crate::http::{
-    DateCache, HeaderMap, Request, Response, StatusCode, StreamPoll, StreamRefPoll,
-};
+use crate::http::{DateCache, HeaderMap, Request, Response, StatusCode, StreamPoll, StreamRefPoll};
 #[cfg(target_os = "linux")]
 use crate::platform::epoll::Epoll;
 #[cfg(target_os = "linux")]
@@ -33,17 +31,17 @@ use crate::platform::kqueue::{
     kevent, Kqueue, EVFILT_READ, EVFILT_WRITE, EV_ADD, EV_CLEAR, EV_ENABLE, EV_EOF, EV_ERROR,
     EV_ONESHOT,
 };
-#[cfg(target_os = "linux")]
-use crate::platform::sys::{
-    connect_tcp_nonblocking, epoll_event, get_so_error, sendfile, ECANCELED, EIO, ENOBUFS,
-    EPOLLERR, EPOLLET, EPOLLHUP, EPOLLIN, EPOLLOUT, EPOLLRDHUP, MSG_MORE, POLLIN, POLLOUT,
-    SHUT_RDWR,
-};
 #[cfg(target_os = "macos")]
 use crate::platform::sys::sendfile_darwin;
 use crate::platform::sys::{
     accept_nonblocking, close, last_os_error, peer_addr, read, send, send_best_effort,
     set_tcp_cork, set_tcp_nodelay, shutdown, EAGAIN, EINTR, MSG_NOSIGNAL, SHUT_WR,
+};
+#[cfg(target_os = "linux")]
+use crate::platform::sys::{
+    connect_tcp_nonblocking, epoll_event, get_so_error, sendfile, ECANCELED, EIO, ENOBUFS,
+    EPOLLERR, EPOLLET, EPOLLHUP, EPOLLIN, EPOLLOUT, EPOLLRDHUP, MSG_MORE, POLLIN, POLLOUT,
+    SHUT_RDWR,
 };
 use crate::platform::ActiveBackend;
 use crate::protocol::h2::frame::CLIENT_PREFACE;
@@ -69,11 +67,11 @@ use crate::runtime::fast_proxy::{
     FAST_PROXY_MAX_IDLE_PER_ADDR,
 };
 use crate::runtime::offload::{OffloadDone, OffloadPool};
+use crate::runtime::pool::{Pool, WakeKey, WorkerSlot, WORKER_DRAINING, WORKER_STOPPED};
 #[cfg(target_os = "linux")]
 use crate::runtime::pool::{
     MSG_TAG_HANDOFF_FD, MSG_TAG_WAKE_ASYNC, MSG_TAG_WAKE_CONTROL, MSG_TAG_WAKE_OFFLOAD,
 };
-use crate::runtime::pool::{Pool, WakeKey, WorkerSlot, WORKER_DRAINING, WORKER_STOPPED};
 use crate::runtime::slab::{ConnToken, Slab};
 use crate::runtime::timer::{TimerKind, TimerWheels};
 use crate::tls::{TlsAcceptor, TlsReadResult};
@@ -118,6 +116,26 @@ const LINUX_EINVAL: i32 = 22;
 const LINUX_EOPNOTSUPP: i32 = 95;
 
 const FILE_CHUNK_BYTES: usize = 128 * 1024;
+
+fn log_handler_panic(payload: &(dyn std::any::Any + Send)) {
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        eprintln!("ferro-http: caught handler panic: {s}");
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        eprintln!("ferro-http: caught handler panic: {s}");
+    } else {
+        eprintln!("ferro-http: caught handler panic");
+    }
+}
+
+fn run_catching_panic<F: FnOnce() -> Response>(f: F) -> Response {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(resp) => resp,
+        Err(payload) => {
+            log_handler_panic(payload.as_ref());
+            Response::internal_error()
+        }
+    }
+}
 const STREAM_COALESCE_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -495,9 +513,7 @@ impl WorkerCore {
     }
 
     fn take_wakes(&mut self) -> Vec<WakeKey> {
-        self.slot
-            .async_wake_pending
-            .store(false, Ordering::SeqCst);
+        self.slot.async_wake_pending.store(false, Ordering::SeqCst);
         let mut guard = self
             .slot
             .ready_wakes
@@ -567,7 +583,8 @@ impl WorkerCore {
                     DriveAction::Wait
                 }
             }
-            ConnState::ProxyHeader | ConnState::TlsHandshake
+            ConnState::ProxyHeader
+            | ConnState::TlsHandshake
             | ConnState::ReadingHead
             | ConnState::ReadingBody
             | ConnState::AsyncPending
@@ -972,11 +989,22 @@ impl WorkerCore {
                 {
                     return self.queue_protocol_error(token, StatusCode::REQUEST_TIMEOUT, true);
                 }
-                let res = match conn.codec.decode_body_streaming(incoming, sink.as_mut()) {
-                    Ok(r) => r,
-                    Err(resp) => {
+                let res = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    conn.codec.decode_body_streaming(incoming, sink.as_mut())
+                })) {
+                    Ok(Ok(r)) => r,
+                    Ok(Err(resp)) => {
                         conn.stream_sink = None;
                         return self.encode_and_start_write(token, resp, true);
+                    }
+                    Err(payload) => {
+                        log_handler_panic(payload.as_ref());
+                        conn.stream_sink = None;
+                        return self.encode_and_start_write(
+                            token,
+                            Response::internal_error(),
+                            true,
+                        );
                     }
                 };
                 match res {
@@ -1003,7 +1031,15 @@ impl WorkerCore {
                         }
                         let sink = conn.stream_sink.take().unwrap();
                         conn.pending_head = None;
-                        return match sink.finish(trailers) {
+                        let outcome =
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                                sink.finish(trailers)
+                            }))
+                            .unwrap_or_else(|payload| {
+                                log_handler_panic(payload.as_ref());
+                                crate::routing::BodySinkFinish::Ready(Response::internal_error())
+                            });
+                        return match outcome {
                             crate::routing::BodySinkFinish::Ready(resp) => {
                                 self.encode_and_start_write(token, resp, false)
                             }
@@ -1107,11 +1143,22 @@ impl WorkerCore {
                     let is_streaming = conn.stream_sink.is_some();
                     let res = if is_streaming {
                         let sink = conn.stream_sink.as_mut().unwrap();
-                        match conn.codec.decode_body_streaming(slice, sink.as_mut()) {
-                            Ok(r) => r,
-                            Err(resp) => {
+                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            conn.codec.decode_body_streaming(slice, sink.as_mut())
+                        })) {
+                            Ok(Ok(r)) => r,
+                            Ok(Err(resp)) => {
                                 conn.stream_sink = None;
                                 return self.encode_and_start_write(token, resp, true);
+                            }
+                            Err(payload) => {
+                                log_handler_panic(payload.as_ref());
+                                conn.stream_sink = None;
+                                return self.encode_and_start_write(
+                                    token,
+                                    Response::internal_error(),
+                                    true,
+                                );
                             }
                         }
                     } else {
@@ -1138,7 +1185,19 @@ impl WorkerCore {
                             if is_streaming {
                                 let sink = conn.stream_sink.take().unwrap();
                                 conn.pending_head = None;
-                                match sink.finish(trailers) {
+                                let outcome =
+                                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                                        move || sink.finish(trailers),
+                                    ))
+                                    .unwrap_or_else(
+                                        |payload| {
+                                            log_handler_panic(payload.as_ref());
+                                            crate::routing::BodySinkFinish::Ready(
+                                                Response::internal_error(),
+                                            )
+                                        },
+                                    );
+                                match outcome {
                                     crate::routing::BodySinkFinish::Ready(resp) => {
                                         return self.encode_and_start_write(token, resp, false);
                                     }
@@ -1178,7 +1237,8 @@ impl WorkerCore {
                     }
                     return DriveAction::Wait;
                 }
-                ConnState::ProxyHeader | ConnState::TlsHandshake
+                ConnState::ProxyHeader
+                | ConnState::TlsHandshake
                 | ConnState::Offloaded
                 | ConnState::AsyncPending
                 | ConnState::TlsClosing
@@ -1267,7 +1327,10 @@ impl WorkerCore {
             head_req.set_tls_info_alpn(is_tls, alpn);
             head_req.set_peer_cert_subject(peer_cert);
 
-            match self.router.prepare_body(&mut head_req, head.expect_continue) {
+            match self
+                .router
+                .prepare_body(&mut head_req, head.expect_continue)
+            {
                 StreamPrecheck::Reject(resp) => {
                     return self.encode_and_start_write(token, resp, true);
                 }
@@ -1308,7 +1371,10 @@ impl WorkerCore {
             conn.codec.begin_body(head.framing, max_body_override);
             conn.pending_head = Some(head);
             conn.state = ConnState::ReadingBody;
-            (conn.request_started_at.unwrap_or(self.tick_now), emitted_continue)
+            (
+                conn.request_started_at.unwrap_or(self.tick_now),
+                emitted_continue,
+            )
         };
 
         let dl = self.clamped_request_deadline(started, self.config.timeouts.read_body_or_write);
@@ -1394,8 +1460,9 @@ impl WorkerCore {
             if active.close_sent {
                 active.out_queue.mark_closed();
             } else if active.out_queue.has_pending() {
-                let (drained_close, _) =
-                    active.out_queue.drain_into(&mut open_frames, active.close_sent);
+                let (drained_close, _) = active
+                    .out_queue
+                    .drain_into(&mut open_frames, active.close_sent);
                 if drained_close {
                     active.close_sent = true;
                 }
@@ -1854,6 +1921,14 @@ impl WorkerCore {
         if !feed_res.ready_responses.is_empty() {
             let date = self.date_cache.current().to_owned();
             for imm in feed_res.ready_responses {
+                let still_active = self
+                    .slab
+                    .get(token)
+                    .and_then(|c| c.h2.as_ref())
+                    .is_some_and(|h2| h2.is_stream_active(imm.stream_id));
+                if !still_active {
+                    continue;
+                }
                 let immediate_resp = match imm.outcome {
                     crate::routing::BodySinkFinish::Ready(r) => Some(r),
                     crate::routing::BodySinkFinish::Async(fut) => {
@@ -1891,16 +1966,29 @@ impl WorkerCore {
             }
         }
 
-        if !feed_res.ready_requests.is_empty() {
+        if !feed_res.close_after_flush && !feed_res.ready_requests.is_empty() {
             let date = self.date_cache.current().to_owned();
             for ready in feed_res.ready_requests {
                 let sid = ready.stream_id;
+                // MadeYouReset: never run a handler for a stream that was reset in this same read.
+                let still_active = self
+                    .slab
+                    .get(token)
+                    .and_then(|c| c.h2.as_ref())
+                    .is_some_and(|h2| h2.is_stream_active(sid));
+                if !still_active {
+                    continue;
+                }
                 let req = ready.request;
                 let immediate_resp = match self.router.resolve_ref(&req) {
                     ResolvedRouteRef::Inline { handler, params } => {
-                        Some(self.router.execute_handler(req, handler, params))
+                        Some(run_catching_panic(|| {
+                            self.router.execute_handler(req, handler, params)
+                        }))
                     }
-                    ResolvedRouteRef::BuiltIn(resp) => Some(self.router.execute_builtin(req, resp)),
+                    ResolvedRouteRef::BuiltIn(resp) => Some(run_catching_panic(|| {
+                        self.router.execute_builtin(req, resp)
+                    })),
                     ResolvedRouteRef::Blocking { handler, params } => {
                         if self.offload.submit(
                             token,
@@ -1917,14 +2005,28 @@ impl WorkerCore {
                         }
                     }
                     ResolvedRouteRef::Async { handler, params } => {
-                        let fut = self.router.execute_async(req, handler, params);
-                        self.poll_new_async_task(token, Some(sid), fut)
+                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            self.router.execute_async(req, handler, params)
+                        })) {
+                            Ok(fut) => self.poll_new_async_task(token, Some(sid), fut),
+                            Err(payload) => {
+                                log_handler_panic(payload.as_ref());
+                                Some(Response::internal_error())
+                            }
+                        }
                     }
                     ResolvedRouteRef::FastProxy {
                         handler, params, ..
                     } => {
-                        let fut = self.router.execute_async(req, Arc::clone(handler), params);
-                        self.poll_new_async_task(token, Some(sid), fut)
+                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            self.router.execute_async(req, Arc::clone(handler), params)
+                        })) {
+                            Ok(fut) => self.poll_new_async_task(token, Some(sid), fut),
+                            Err(payload) => {
+                                log_handler_panic(payload.as_ref());
+                                Some(Response::internal_error())
+                            }
+                        }
                     }
                 };
                 if let Some(resp) = immediate_resp {
@@ -2001,11 +2103,16 @@ impl WorkerCore {
     ) -> Option<Response> {
         let waker = make_worker_waker(&self.slot, WakeKey::AsyncTask { token, stream_id });
         let mut cx = Context::from_waker(&waker);
-        match fut.as_mut().poll(&mut cx) {
-            Poll::Ready(resp) => Some(resp),
-            Poll::Pending => {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fut.as_mut().poll(&mut cx)))
+        {
+            Ok(Poll::Ready(resp)) => Some(resp),
+            Ok(Poll::Pending) => {
                 self.async_tasks.insert((token, stream_id), fut);
                 None
+            }
+            Err(payload) => {
+                log_handler_panic(payload.as_ref());
+                Some(Response::internal_error())
             }
         }
     }
@@ -2026,15 +2133,28 @@ impl WorkerCore {
                 }
                 let waker = make_worker_waker(&self.slot, key);
                 let mut cx = Context::from_waker(&waker);
-                match fut.as_mut().poll(&mut cx) {
-                    Poll::Pending => {
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    fut.as_mut().poll(&mut cx)
+                })) {
+                    Ok(Poll::Pending) => {
                         self.async_tasks.insert((token, stream_id), fut);
                         (token, DriveAction::Wait)
                     }
-                    Poll::Ready(resp) => (
+                    Ok(Poll::Ready(resp)) => (
                         token,
                         self.complete_deferred_response(token, stream_id, resp),
                     ),
+                    Err(payload) => {
+                        log_handler_panic(payload.as_ref());
+                        (
+                            token,
+                            self.complete_deferred_response(
+                                token,
+                                stream_id,
+                                Response::internal_error(),
+                            ),
+                        )
+                    }
                 }
             }
             WakeKey::LiveStream {
@@ -2088,7 +2208,11 @@ impl WorkerCore {
                     if !h2_wire.is_empty() && conn.emit_app_bytes(&h2_wire).is_err() {
                         return (token, DriveAction::CloseNow);
                     }
-                    (!conn.send_in_flight && conn.has_unsent_out(), active, has_live)
+                    (
+                        !conn.send_in_flight && conn.has_unsent_out(),
+                        active,
+                        has_live,
+                    )
                 };
                 self.schedule_h2_timer(token, active, has_live);
                 let action = if can_write {
@@ -2137,7 +2261,11 @@ impl WorkerCore {
                 if !h2_wire.is_empty() && conn.emit_app_bytes(&h2_wire).is_err() {
                     return DriveAction::CloseNow;
                 }
-                (!conn.send_in_flight && conn.has_unsent_out(), active, has_live)
+                (
+                    !conn.send_in_flight && conn.has_unsent_out(),
+                    active,
+                    has_live,
+                )
             };
             self.schedule_h2_timer(token, active, has_live);
             return if can_write {
@@ -2183,11 +2311,12 @@ impl WorkerCore {
 
         match self.router.resolve_ref(&req) {
             ResolvedRouteRef::Inline { handler, params } => {
-                let response = self.router.execute_handler(req, handler, params);
+                let response =
+                    run_catching_panic(|| self.router.execute_handler(req, handler, params));
                 self.encode_and_start_write(token, response, false)
             }
             ResolvedRouteRef::BuiltIn(resp) => {
-                let response = self.router.execute_builtin(req, resp);
+                let response = run_catching_panic(|| self.router.execute_builtin(req, resp));
                 self.encode_and_start_write(token, response, false)
             }
             ResolvedRouteRef::Blocking { handler, params } => {
@@ -2206,13 +2335,25 @@ impl WorkerCore {
                     }
                     DriveAction::Wait
                 } else {
-                    let resp = Response::error_text(StatusCode::SERVICE_UNAVAILABLE)
-                        .close_connection();
+                    let resp =
+                        Response::error_text(StatusCode::SERVICE_UNAVAILABLE).close_connection();
                     self.encode_and_start_write(token, resp, true)
                 }
             }
             ResolvedRouteRef::Async { handler, params } => {
-                let fut = self.router.execute_async(req, handler, params);
+                let fut = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    self.router.execute_async(req, handler, params)
+                })) {
+                    Ok(f) => f,
+                    Err(payload) => {
+                        log_handler_panic(payload.as_ref());
+                        return self.encode_and_start_write(
+                            token,
+                            Response::internal_error(),
+                            false,
+                        );
+                    }
+                };
                 match self.poll_new_async_task(token, None, fut) {
                     Some(resp) => self.encode_and_start_write(token, resp, false),
                     None => {
@@ -2236,7 +2377,8 @@ impl WorkerCore {
                             c.active_version == crate::http::Version::Http11 && !c.has_unsent_out()
                         });
                     if can_fast {
-                        let mut active = self.proxy_freelist
+                        let mut active = self
+                            .proxy_freelist
                             .pop()
                             .unwrap_or_else(|| Box::new(ActiveProxy::new_empty()));
                         if let Some(plan) = proxy.prepare_fast_http1(&req, &mut active.req_wire) {
@@ -2261,7 +2403,19 @@ impl WorkerCore {
                 #[cfg(not(target_os = "linux"))]
                 let _ = proxy;
 
-                let fut = self.router.execute_async(req, Arc::clone(handler), params);
+                let fut = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    self.router.execute_async(req, Arc::clone(handler), params)
+                })) {
+                    Ok(f) => f,
+                    Err(payload) => {
+                        log_handler_panic(payload.as_ref());
+                        return self.encode_and_start_write(
+                            token,
+                            Response::internal_error(),
+                            false,
+                        );
+                    }
+                };
                 match self.poll_new_async_task(token, None, fut) {
                     Some(resp) => self.encode_and_start_write(token, resp, false),
                     None => {
@@ -2336,7 +2490,8 @@ impl WorkerCore {
 
         // On Linux, lazily upgrade a `FastTls13` TX stream to kernel TLS (`SOL_TLS` `TLS_TX`)
         // right before sending a `Body::File` so `sendfile(2)` streams straight from pagecache
-        // while keeping `FastTls13` AVX-512 userspace AEAD for all non-file traffic.
+        // while keeping `FastTls13` OpenSSL `EVP_CIPHER_CTX` hardware-accelerated AEAD for all
+        // non-file traffic.
         #[cfg(target_os = "linux")]
         if matches!(response.body(), crate::http::Body::File(_)) && conn.is_fast_tls_tx() {
             let _ = conn.try_enable_lazy_ktls_tx();
@@ -2354,7 +2509,9 @@ impl WorkerCore {
         let slot = &self.slot;
         let encoded = if conn.is_tls() && !conn.is_ktls_tx() {
             conn.plain_out.clear();
-            let mut encoded = conn.codec.encode_response(&ctx, response, &mut conn.plain_out);
+            let mut encoded = conn
+                .codec
+                .encode_response(&ctx, response, &mut conn.plain_out);
             if let ResponsePayload::Stream {
                 ref mut stream,
                 chunked,
@@ -2398,13 +2555,9 @@ impl WorkerCore {
                                             // and carry only the small tail (< 16 KiB) in `plain`.
                                             let rem_space = REC_MAX - plain.len();
                                             if rem_space > hlen {
-                                                let head_take =
-                                                    (rem_space - hlen).min(chunk.len());
-                                                let slices: [&[u8]; 3] = [
-                                                    &plain,
-                                                    &hex_hdr[..hlen],
-                                                    &chunk[..head_take],
-                                                ];
+                                                let head_take = (rem_space - hlen).min(chunk.len());
+                                                let slices: [&[u8]; 3] =
+                                                    [&plain, &hex_hdr[..hlen], &chunk[..head_take]];
                                                 let res = conn.emit_app_slices(&slices);
                                                 total_emitted += plain.len() + hlen + head_take;
                                                 plain.clear();
@@ -2415,8 +2568,8 @@ impl WorkerCore {
                                                 }
                                                 let mut tail = &chunk[head_take..];
                                                 while tail.len() >= REC_MAX {
-                                                    let res = conn
-                                                        .emit_app_slices(&[&tail[..REC_MAX]]);
+                                                    let res =
+                                                        conn.emit_app_slices(&[&tail[..REC_MAX]]);
                                                     total_emitted += REC_MAX;
                                                     if res.is_err() {
                                                         conn.plain_out = plain;
@@ -2474,8 +2627,11 @@ impl WorkerCore {
                                 StreamRefPoll::Pending => break,
                                 StreamRefPoll::Done => {
                                     let trailers = stream.trailers();
-                                    conn.codec
-                                        .encode_stream_end(chunked, trailers.as_ref(), &mut plain);
+                                    conn.codec.encode_stream_end(
+                                        chunked,
+                                        trailers.as_ref(),
+                                        &mut plain,
+                                    );
                                     done = true;
                                     break;
                                 }
@@ -2500,8 +2656,11 @@ impl WorkerCore {
                             StreamPoll::Pending => break,
                             StreamPoll::Done => {
                                 let trailers = stream.trailers();
-                                conn.codec
-                                    .encode_stream_end(chunked, trailers.as_ref(), &mut plain);
+                                conn.codec.encode_stream_end(
+                                    chunked,
+                                    trailers.as_ref(),
+                                    &mut plain,
+                                );
                                 done = true;
                                 break;
                             }
@@ -2694,7 +2853,10 @@ impl WorkerCore {
 
         let to_read = (fb.length as usize).min(self.tls_file_buf.len());
         let read_n = loop {
-            match fb.file.read_at(&mut self.tls_file_buf[..to_read], fb.offset) {
+            match fb
+                .file
+                .read_at(&mut self.tls_file_buf[..to_read], fb.offset)
+            {
                 Ok(n) => break n,
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(_) => return DriveAction::CloseNow,
@@ -3104,15 +3266,14 @@ impl WorkerCore {
 // ---------------------------------------------------------------------------
 
 #[cfg(target_os = "linux")]
-fn run_io_uring(
-    slot: Arc<WorkerSlot>,
-    mut ctx: WorkerContext,
-    ready: Arc<(Mutex<bool>, Condvar)>,
-) {
+fn run_io_uring(slot: Arc<WorkerSlot>, mut ctx: WorkerContext, ready: Arc<(Mutex<bool>, Condvar)>) {
     let mut ring = match IoUring::new(ctx.config.io_uring_entries, true) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("ferro-http: worker {} io_uring init failed: {e}", slot.index);
+            eprintln!(
+                "ferro-http: worker {} io_uring init failed: {e}",
+                slot.index
+            );
             slot.state.store(WORKER_STOPPED, Ordering::Release);
             signal_ready(&ready);
             return;
@@ -3241,7 +3402,10 @@ fn run_io_uring(
         let timeout = if min_complete == 0 { None } else { wait_ms };
 
         if let Err(e) = ring.submit_and_wait(min_complete, timeout) {
-            eprintln!("ferro-http: worker {} io_uring_enter error: {e}", slot.index);
+            eprintln!(
+                "ferro-http: worker {} io_uring_enter error: {e}",
+                slot.index
+            );
             break;
         }
 
@@ -3303,7 +3467,8 @@ fn run_io_uring(
                     let has_more = (cqe.flags & IORING_CQE_F_MORE) != 0;
                     if cqe.res >= 0 {
                         let fd = cqe.res;
-                        if slot.state.load(Ordering::Acquire) != crate::runtime::pool::WORKER_RUNNING
+                        if slot.state.load(Ordering::Acquire)
+                            != crate::runtime::pool::WORKER_RUNNING
                         {
                             unsafe { close(fd) };
                         } else if let Some(tok) = core.accept_direct_fd(fd) {
@@ -3766,8 +3931,8 @@ fn arm_uring_recv(core: &mut WorkerCore, ring: &mut IoUring, bgid: u16, token: C
     let fixed = conn.fixed_file_idx;
     // Use one-shot RECV during TLS handshakes so zero pre-read ciphertext CQEs can queue behind
     // handshake completion when installing kernel TLS RX offload (`SOL_TLS` `TLS_RX`).
-    let oneshot = conn.is_tls()
-        && matches!(conn.state, ConnState::ProxyHeader | ConnState::TlsHandshake);
+    let oneshot =
+        conn.is_tls() && matches!(conn.state, ConnState::ProxyHeader | ConnState::TlsHandshake);
     conn.recv_armed = true;
     let sqe = if oneshot {
         sqe_recv_oneshot(fd, bgid, token.with_tag(TAG_RECV))
@@ -4452,40 +4617,48 @@ fn on_uring_proxy_recv(
     let bid = (cqe.flags >> IORING_CQE_BUFFER_SHIFT) as u16;
     let bgid = pbuf.bgid();
 
-    let (closing, timed_out, send_failed, send_in_flight, from_pool, is_streaming, resp_empty, close_delim) =
-        match core.slab.get_mut(token) {
-            Some(conn) => {
-                let closing = conn.state == ConnState::Closing;
-                let Some(ref mut p) = conn.proxy else {
-                    if has_buf {
-                        pbuf.recycle(bid);
-                        *recycled_count += 1;
-                    }
-                    if closing {
-                        try_finish_uring_close(core, ring, token);
-                    }
-                    return;
-                };
-                p.up_recv_in_flight = false;
-                (
-                    closing,
-                    p.timed_out,
-                    p.send_failed,
-                    p.up_send_in_flight,
-                    p.from_pool,
-                    p.is_streaming(),
-                    p.resp_buf.is_empty(),
-                    matches!(p.stream_mode, ProxyStreamMode::StreamingCloseDelimited),
-                )
-            }
-            None => {
+    let (
+        closing,
+        timed_out,
+        send_failed,
+        send_in_flight,
+        from_pool,
+        is_streaming,
+        resp_empty,
+        close_delim,
+    ) = match core.slab.get_mut(token) {
+        Some(conn) => {
+            let closing = conn.state == ConnState::Closing;
+            let Some(ref mut p) = conn.proxy else {
                 if has_buf {
                     pbuf.recycle(bid);
                     *recycled_count += 1;
                 }
+                if closing {
+                    try_finish_uring_close(core, ring, token);
+                }
                 return;
+            };
+            p.up_recv_in_flight = false;
+            (
+                closing,
+                p.timed_out,
+                p.send_failed,
+                p.up_send_in_flight,
+                p.from_pool,
+                p.is_streaming(),
+                p.resp_buf.is_empty(),
+                matches!(p.stream_mode, ProxyStreamMode::StreamingCloseDelimited),
+            )
+        }
+        None => {
+            if has_buf {
+                pbuf.recycle(bid);
+                *recycled_count += 1;
             }
-        };
+            return;
+        }
+    };
 
     if closing {
         if has_buf {
@@ -4799,7 +4972,9 @@ fn process_proxy_parsed_head(
                     echo_ka,
                     date,
                     server_name,
-                    parsed.content_length.or(if no_body { None } else { Some(0) }),
+                    parsed
+                        .content_length
+                        .or(if no_body { None } else { Some(0) }),
                     false,
                     &mut conn.plain_out,
                 );
@@ -4820,7 +4995,9 @@ fn process_proxy_parsed_head(
                     echo_ka,
                     date,
                     server_name,
-                    parsed.content_length.or(if no_body { None } else { Some(0) }),
+                    parsed
+                        .content_length
+                        .or(if no_body { None } else { Some(0) }),
                     false,
                     dst,
                 );
@@ -4891,7 +5068,8 @@ fn process_proxy_parsed_head(
     p.stream_up_keep_alive = parsed.up_keep_alive;
 
     if parsed.is_chunked {
-        p.stream_mode = ProxyStreamMode::StreamingChunked(Box::new(ChunkedDecoder::new(usize::MAX)));
+        p.stream_mode =
+            ProxyStreamMode::StreamingChunked(Box::new(ChunkedDecoder::new(usize::MAX)));
         core.timers.schedule(token, TimerKind::BodyOrWrite, dl);
         if !body_slice.is_empty() {
             return process_proxy_stream_chunk(core, token, body_slice);
@@ -4981,7 +5159,8 @@ fn process_proxy_stream_chunk(
             let out_res = match res {
                 BodyDecode::Complete { consumed, trailers } => {
                     if !decoded.is_empty() {
-                        conn.codec.encode_stream_chunk(&decoded, true, &mut wire_chunk);
+                        conn.codec
+                            .encode_stream_chunk(&decoded, true, &mut wire_chunk);
                     }
                     let tr = if trailers.is_empty() {
                         None
@@ -5004,7 +5183,8 @@ fn process_proxy_stream_chunk(
                 }
                 BodyDecode::NeedMore { .. } => {
                     if !decoded.is_empty() {
-                        conn.codec.encode_stream_chunk(&decoded, true, &mut wire_chunk);
+                        conn.codec
+                            .encode_stream_chunk(&decoded, true, &mut wire_chunk);
                         if conn.emit_app_bytes(&wire_chunk).is_err() {
                             decoded.clear();
                             conn.stream_scratch = decoded;
@@ -5072,11 +5252,7 @@ fn process_proxy_stream_chunk(
 // ---------------------------------------------------------------------------
 
 #[cfg(target_os = "linux")]
-fn run_epoll(
-    slot: Arc<WorkerSlot>,
-    mut ctx: WorkerContext,
-    ready: Arc<(Mutex<bool>, Condvar)>,
-) {
+fn run_epoll(slot: Arc<WorkerSlot>, mut ctx: WorkerContext, ready: Arc<(Mutex<bool>, Condvar)>) {
     let ep = match Epoll::new() {
         Ok(e) => e,
         Err(e) => {
@@ -5183,7 +5359,8 @@ fn run_epoll(
                             }
                             break;
                         }
-                        if slot.state.load(Ordering::Acquire) != crate::runtime::pool::WORKER_RUNNING
+                        if slot.state.load(Ordering::Acquire)
+                            != crate::runtime::pool::WORKER_RUNNING
                         {
                             unsafe { close(fd) };
                             break;
@@ -5412,11 +5589,7 @@ fn close_epoll_conn(core: &mut WorkerCore, token: ConnToken) {
 // ---------------------------------------------------------------------------
 
 #[cfg(target_os = "macos")]
-fn run_kqueue(
-    slot: Arc<WorkerSlot>,
-    mut ctx: WorkerContext,
-    ready: Arc<(Mutex<bool>, Condvar)>,
-) {
+fn run_kqueue(slot: Arc<WorkerSlot>, mut ctx: WorkerContext, ready: Arc<(Mutex<bool>, Condvar)>) {
     let kq = match Kqueue::new() {
         Ok(k) => k,
         Err(e) => {
@@ -5522,7 +5695,8 @@ fn run_kqueue(
                             }
                             break;
                         }
-                        if slot.state.load(Ordering::Acquire) != crate::runtime::pool::WORKER_RUNNING
+                        if slot.state.load(Ordering::Acquire)
+                            != crate::runtime::pool::WORKER_RUNNING
                         {
                             unsafe { close(fd) };
                             break;
@@ -5704,7 +5878,8 @@ fn execute_kqueue_action(
                         break;
                     }
                     let slice = conn.unsent_out();
-                    let n = unsafe { send(conn.fd, slice.as_ptr().cast(), slice.len(), MSG_NOSIGNAL) };
+                    let n =
+                        unsafe { send(conn.fd, slice.as_ptr().cast(), slice.len(), MSG_NOSIGNAL) };
                     if n > 0 {
                         conn.out_sent += n as usize;
                         continue;

@@ -19,7 +19,7 @@
         "os": "Linux",
         "database_os": "Linux",
         "display_name": "ferro-http",
-        "notes": "Zero-dependency Rust HTTP server (io_uring + ferro_json)",
+        "notes": "Zero-Cargo-dependency Rust HTTP server (io_uring + ferro_json)",
         "versus": "None"
       }
     }

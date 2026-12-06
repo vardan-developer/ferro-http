@@ -41,7 +41,8 @@ impl Extensions {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PathParams {
-    entries: Vec<(String, String)>,
+    /// Stored as `(name, decoded_value, optional_raw_if_percent_decoded)`.
+    entries: Vec<(String, String, Option<String>)>,
 }
 
 impl PathParams {
@@ -52,22 +53,53 @@ impl PathParams {
     }
 
     pub fn push(&mut self, name: impl Into<String>, value: impl Into<String>) {
-        self.entries.push((name.into(), value.into()));
+        let name = name.into();
+        let raw = value.into();
+        if raw.as_bytes().contains(&b'%') {
+            if let Some(decoded) = percent_decode(&raw, false) {
+                self.entries.push((name, decoded, Some(raw)));
+                return;
+            }
+        }
+        self.entries.push((name, raw, None));
     }
 
+    /// Returns the percent-decoded path parameter value (RFC 3986; `+` stays literal).
+    /// Falls back to the raw segment if the parameter contained malformed `%` escapes or
+    /// non-UTF-8 bytes.
     pub fn get(&self, name: &str) -> Option<&str> {
         self.entries
             .iter()
-            .find(|(k, _)| k == name)
-            .map(|(_, v)| v.as_str())
+            .find(|(k, _, _)| k == name)
+            .map(|(_, decoded, _)| decoded.as_str())
+    }
+
+    /// Returns the raw, undecoded path parameter segment as received on the wire.
+    pub fn get_raw(&self, name: &str) -> Option<&str> {
+        self.entries
+            .iter()
+            .find(|(k, _, _)| k == name)
+            .map(|(_, decoded, raw)| raw.as_deref().unwrap_or(decoded.as_str()))
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.entries.iter().map(|(k, v)| (k.as_str(), v.as_str()))
+        self.entries
+            .iter()
+            .map(|(k, decoded, _)| (k.as_str(), decoded.as_str()))
     }
 
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    #[inline]
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    #[inline]
+    pub(crate) fn truncate(&mut self, len: usize) {
+        self.entries.truncate(len);
     }
 }
 
@@ -133,6 +165,7 @@ impl Request {
         }
     }
 
+    #[cfg(feature = "cache")]
     pub(crate) fn clone_for_cache_key(&self) -> Self {
         Self::new(
             self.method.clone(),
@@ -147,6 +180,10 @@ impl Request {
         self.remote_addr
     }
 
+    /// Sets the peer socket address on this request.
+    ///
+    /// Intended for constructing synthetic requests in unit tests (e.g. with
+    /// [`crate::App::handle_in_memory`]); real network connections populate this automatically.
     pub fn set_remote_addr(&mut self, addr: Option<SocketAddr>) {
         self.remote_addr = addr;
     }
@@ -161,7 +198,8 @@ impl Request {
         self.alpn.as_ref().map(AlpnValue::as_str)
     }
 
-    pub fn set_tls_info(&mut self, is_tls: bool, alpn: Option<Arc<str>>) {
+    #[allow(dead_code)]
+    pub(crate) fn set_tls_info(&mut self, is_tls: bool, alpn: Option<Arc<str>>) {
         self.is_tls = is_tls;
         self.alpn = alpn.map(AlpnValue::Shared);
     }
@@ -178,7 +216,7 @@ impl Request {
         self.peer_cert_subject.as_deref()
     }
 
-    pub fn set_peer_cert_subject(&mut self, subject: Option<Arc<str>>) {
+    pub(crate) fn set_peer_cert_subject(&mut self, subject: Option<Arc<str>>) {
         self.peer_cert_subject = subject;
     }
 
@@ -364,9 +402,20 @@ impl Request {
         &self.params
     }
 
+    /// Returns the percent-decoded value of a named route parameter (e.g. `:id` or `*rest`).
+    ///
+    /// Follows RFC 3986 path semantics (`%20` decodes to a space, `+` remains literal). If the
+    /// raw segment contains invalid `%` escapes or non-UTF-8 bytes, returns the raw slice instead
+    /// of panicking. Use [`Self::param_raw`] to inspect the undecoded wire segment.
     #[inline]
     pub fn param(&self, name: &str) -> Option<&str> {
         self.params.get(name)
+    }
+
+    /// Returns the raw, undecoded wire segment of a named route parameter.
+    #[inline]
+    pub fn param_raw(&self, name: &str) -> Option<&str> {
+        self.params.get_raw(name)
     }
 
     pub(crate) fn set_params(&mut self, params: PathParams) {
@@ -440,4 +489,39 @@ fn parse_forwarded_for(header: &str) -> Option<IpAddr> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn path_params_percent_decode_and_preserve_raw() {
+        let mut p = PathParams::new();
+        p.push("name", "john%20doe");
+        p.push("plus", "c++%2B1");
+        p.push("utf8", "caf%C3%A9");
+        p.push("plain", "42");
+        p.push("bad_hex", "100%ZZ");
+        p.push("nul", "a%00b");
+        p.push("bad_utf8", "%FF%FE");
+
+        assert_eq!(p.get("name"), Some("john doe"));
+        assert_eq!(p.get_raw("name"), Some("john%20doe"));
+
+        // RFC 3986: `+` is literal in path segments, only `%2B` decodes to `+`.
+        assert_eq!(p.get("plus"), Some("c+++1"));
+        assert_eq!(p.get_raw("plus"), Some("c++%2B1"));
+
+        assert_eq!(p.get("utf8"), Some("café"));
+        assert_eq!(p.get_raw("utf8"), Some("caf%C3%A9"));
+
+        assert_eq!(p.get("plain"), Some("42"));
+        assert_eq!(p.get_raw("plain"), Some("42"));
+
+        // Malformed escapes, NUL bytes, and invalid UTF-8 fall back to raw without panicking.
+        assert_eq!(p.get("bad_hex"), Some("100%ZZ"));
+        assert_eq!(p.get("nul"), Some("a%00b"));
+        assert_eq!(p.get("bad_utf8"), Some("%FF%FE"));
+    }
 }

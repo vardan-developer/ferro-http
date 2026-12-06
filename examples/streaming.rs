@@ -1,3 +1,18 @@
+//! Streaming response bodies (`Response::stream`), echo with trailer inspection, and O(1)-RAM
+//! streaming uploads (`App::post_stream` + `BodySink`).
+//!
+//! Run:
+//! ```bash
+//! cargo run --example streaming
+//! ```
+//!
+//! Try it:
+//! ```bash
+//! curl -s http://127.0.0.1:8081/stream/5
+//! curl -s -X POST http://127.0.0.1:8081/echo -d 'hello streaming'
+//! curl -s -X POST http://127.0.0.1:8081/upload --data-binary @Cargo.toml
+//! ```
+
 use std::net::{Ipv4Addr, SocketAddrV4};
 
 use ferro_http::{App, BodySink, HeaderMap, Response};

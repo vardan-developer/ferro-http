@@ -1,3 +1,18 @@
+//! Static file server using `App::mount_static` / `App::mount_static_cached` with `sendfile(2)`,
+//! `ETag` / `If-None-Match`, byte-range requests, and configurable worker scaling.
+//!
+//! Run:
+//! ```bash
+//! cargo run --example static_server -- -p 8080 -r .
+//! cargo run --example static_server -- -p 8080 -r . --cache
+//! ```
+//!
+//! Try it:
+//! ```bash
+//! curl -i http://127.0.0.1:8080/Cargo.toml
+//! curl -i -H 'Range: bytes=0-63' http://127.0.0.1:8080/Cargo.toml
+//! ```
+
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
 use std::time::Duration;

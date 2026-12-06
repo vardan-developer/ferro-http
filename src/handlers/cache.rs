@@ -15,6 +15,7 @@ use crate::routing::{AsyncNext, Middleware, Next};
 
 #[derive(Clone)]
 struct CachedResponse {
+    base_key: String,
     status: StatusCode,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
@@ -27,10 +28,27 @@ struct CachedResponse {
 
 struct CacheInner {
     entries: HashMap<String, CachedResponse>,
-    /// Tracks `Vary` header names discovered for a base path+query key so lookups incorporate them.
+    /// Tracks `Vary` header names discovered for a base host+path+query key so lookups incorporate
+    /// them. Bounded by `max_entries` and cleaned up whenever backing entries are evicted/expired.
     vary_map: HashMap<String, Vec<String>>,
     total_bytes: usize,
     tick: u64,
+}
+
+impl CacheInner {
+    fn remove_entry(&mut self, key: &str) {
+        if let Some(removed) = self.entries.remove(key) {
+            self.total_bytes = self.total_bytes.saturating_sub(removed.body.len());
+            if !removed.vary_headers.is_empty()
+                && !self
+                    .entries
+                    .values()
+                    .any(|e| e.base_key == removed.base_key)
+            {
+                self.vary_map.remove(&removed.base_key);
+            }
+        }
+    }
 }
 
 /// Bounded in-memory LRU HTTP response cache middleware.
@@ -107,9 +125,13 @@ impl ResponseCache {
     }
 
     fn base_key(req: &Request) -> String {
+        let host = req
+            .header("host")
+            .map(|h| h.trim().to_ascii_lowercase())
+            .unwrap_or_default();
         match req.query() {
-            Some(q) => format!("{}?{q}", req.path()),
-            None => req.path().to_owned(),
+            Some(q) => format!("{host}\x1e{}?{q}", req.path()),
+            None => format!("{host}\x1e{}", req.path()),
         }
     }
 
@@ -134,8 +156,16 @@ impl ResponseCache {
         if !matches!(*req.method(), Method::Get | Method::Head) {
             return true;
         }
+        // RFC 9111 shared-cache privacy & range safety: never serve or store responses for
+        // authenticated, cookie-bearing, or partial-range requests.
+        if req.header("authorization").is_some()
+            || req.header("cookie").is_some()
+            || req.header("range").is_some()
+        {
+            return true;
+        }
         if self.respect_cache_control {
-            if let Some(cc) = req.header("cache-control") {
+            for cc in req.headers().get_all("cache-control") {
                 let lower = cc.to_ascii_lowercase();
                 if lower.contains("no-store") || lower.contains("no-cache") {
                     return true;
@@ -153,9 +183,7 @@ impl ResponseCache {
 
         let is_expired = g.entries.get(&key)?.expires_at <= now;
         if is_expired {
-            if let Some(removed) = g.entries.remove(&key) {
-                g.total_bytes = g.total_bytes.saturating_sub(removed.body.len());
-            }
+            g.remove_entry(&key);
             return None;
         }
 
@@ -203,6 +231,15 @@ impl ResponseCache {
         if *req.method() == Method::Head {
             return resp.set_header("X-Cache", "MISS");
         }
+        // Never cache responses to authenticated requests or responses carrying private/session
+        // state (`Set-Cookie`, `Cache-Control: private`, `Cache-Control: no-store`).
+        if req.header("authorization").is_some()
+            || req.header("cookie").is_some()
+            || resp.headers().get("set-cookie").is_some()
+            || response_forbids_shared_cache(resp.headers())
+        {
+            return resp.set_header("X-Cache", "BYPASS");
+        }
 
         let ttl = if self.respect_cache_control {
             match parse_response_cc(resp.headers(), self.default_ttl) {
@@ -249,12 +286,13 @@ impl ResponseCache {
 
         let key = Self::full_key(base, req, &vary_headers);
         let now = Instant::now();
+        let Some(expires_at) = now.checked_add(ttl) else {
+            return resp.set_header("X-Cache", "BYPASS");
+        };
 
         {
             let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(prev) = g.entries.remove(&key) {
-                g.total_bytes = g.total_bytes.saturating_sub(prev.body.len());
-            }
+            g.remove_entry(&key);
 
             // Evict expired first, then least-recently-used until both budgets are satisfied.
             let needed = body_bytes.len();
@@ -266,9 +304,7 @@ impl ResponseCache {
                     .map(|(k, _)| k.clone())
                     .collect();
                 for k in expired_keys {
-                    if let Some(rem) = g.entries.remove(&k) {
-                        g.total_bytes = g.total_bytes.saturating_sub(rem.body.len());
-                    }
+                    g.remove_entry(&k);
                 }
             }
             while (g.entries.len() >= self.max_entries || g.total_bytes + needed > self.max_bytes)
@@ -280,9 +316,7 @@ impl ResponseCache {
                     .min_by_key(|(_, v)| v.last_used)
                     .map(|(k, _)| k.clone());
                 let Some(evict) = lru_key else { break };
-                if let Some(rem) = g.entries.remove(&evict) {
-                    g.total_bytes = g.total_bytes.saturating_sub(rem.body.len());
-                }
+                g.remove_entry(&evict);
             }
 
             if g.total_bytes + needed <= self.max_bytes && g.entries.len() < self.max_entries {
@@ -290,18 +324,34 @@ impl ResponseCache {
                 let tick = g.tick;
                 g.total_bytes += needed;
                 if !vary_headers.is_empty() {
-                    g.vary_map.insert(base.to_owned(), vary_headers.clone());
+                    if g.vary_map.len() >= self.max_entries && !g.vary_map.contains_key(base) {
+                        let live_bases: std::collections::HashSet<&str> =
+                            g.entries.values().map(|e| e.base_key.as_str()).collect();
+                        let stale: Vec<String> = g
+                            .vary_map
+                            .keys()
+                            .filter(|k| !live_bases.contains(k.as_str()))
+                            .cloned()
+                            .collect();
+                        for k in stale {
+                            g.vary_map.remove(&k);
+                        }
+                    }
+                    if g.vary_map.len() < self.max_entries || g.vary_map.contains_key(base) {
+                        g.vary_map.insert(base.to_owned(), vary_headers.clone());
+                    }
                 }
                 g.entries.insert(
                     key,
                     CachedResponse {
+                        base_key: base.to_owned(),
                         status,
                         headers: stored_headers,
                         body: body_bytes,
                         etag: etag.clone(),
                         vary_headers,
                         stored_at: now,
-                        expires_at: now + ttl,
+                        expires_at,
                         last_used: tick,
                     },
                 );
@@ -346,33 +396,51 @@ impl Middleware for ResponseCache {
 }
 
 fn is_cacheable_status(status: StatusCode) -> bool {
-    matches!(
-        status.as_u16(),
-        200 | 203 | 204 | 206 | 300 | 301 | 404 | 410
-    )
+    matches!(status.as_u16(), 200 | 203 | 204 | 300 | 301 | 404 | 410)
+}
+
+fn response_forbids_shared_cache(headers: &HeaderMap) -> bool {
+    for cc in headers.get_all("cache-control") {
+        for dir in cc.split(',') {
+            let lower = dir.trim().to_ascii_lowercase();
+            if lower == "no-store" || lower == "private" || lower.starts_with("private=") {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn parse_response_cc(headers: &HeaderMap, default_ttl: Duration) -> Option<Duration> {
-    let Some(cc) = headers.get("cache-control") else {
-        return Some(default_ttl);
-    };
+    let mut saw_cc = false;
     let mut max_age: Option<u64> = None;
     let mut s_maxage: Option<u64> = None;
-    for dir in cc.split(',') {
-        let d = dir.trim();
-        let lower = d.to_ascii_lowercase();
-        if lower == "no-store" || lower == "private" || lower == "no-cache" {
-            return None;
-        }
-        if let Some(v) = lower.strip_prefix("s-maxage=") {
-            if let Ok(secs) = v.trim_matches('"').parse::<u64>() {
-                s_maxage = Some(secs);
+    for cc in headers.get_all("cache-control") {
+        saw_cc = true;
+        for dir in cc.split(',') {
+            let d = dir.trim();
+            let lower = d.to_ascii_lowercase();
+            if lower == "no-store"
+                || lower == "private"
+                || lower.starts_with("private=")
+                || lower == "no-cache"
+                || lower.starts_with("no-cache=")
+            {
+                return None;
             }
-        } else if let Some(v) = lower.strip_prefix("max-age=") {
-            if let Ok(secs) = v.trim_matches('"').parse::<u64>() {
-                max_age = Some(secs);
+            if let Some(v) = lower.strip_prefix("s-maxage=") {
+                if let Ok(secs) = v.trim_matches('"').parse::<u64>() {
+                    s_maxage = Some(secs);
+                }
+            } else if let Some(v) = lower.strip_prefix("max-age=") {
+                if let Ok(secs) = v.trim_matches('"').parse::<u64>() {
+                    max_age = Some(secs);
+                }
             }
         }
+    }
+    if !saw_cc {
+        return Some(default_ttl);
     }
     match s_maxage.or(max_age) {
         Some(0) => None,
@@ -421,4 +489,257 @@ fn etag_matches(header: &str, etag: &str) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::{SameSite, SetCookie, Uri, Version};
+    use crate::routing::Router;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn make_req(path: &str, headers: &[(&str, &str)]) -> Request {
+        let mut h = HeaderMap::new();
+        for &(k, v) in headers {
+            h.append(k, v);
+        }
+        Request::new(Method::Get, Uri::parse(path).unwrap(), Version::Http11, h)
+    }
+
+    fn body_string(resp: Response) -> String {
+        match resp.into_parts().3 {
+            Body::Bytes(b) => String::from_utf8(b).unwrap(),
+            Body::Static(b) => String::from_utf8(b.to_vec()).unwrap(),
+            _ => String::new(),
+        }
+    }
+
+    #[test]
+    fn authorization_and_cookie_bypass_lookup_and_store() {
+        let cache = ResponseCache::new(16, 64 * 1024, Duration::from_secs(60));
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_c = Arc::clone(&hits);
+        let mut router = Router::new();
+        router.use_middleware(cache.clone());
+        router
+            .get("/profile", move |req| {
+                let n = hits_c.fetch_add(1, Ordering::SeqCst) + 1;
+                let user = req
+                    .header("authorization")
+                    .or_else(|| req.header("cookie"))
+                    .unwrap_or("anon");
+                Response::ok().text(format!("{user}:{n}"))
+            })
+            .unwrap();
+
+        // Prime cache with anonymous response.
+        let r1 = router.handle_in_memory(make_req("/profile", &[("Host", "app.example")]));
+        assert_eq!(r1.headers().get("x-cache"), Some("MISS"));
+        assert_eq!(body_string(r1), "anon:1");
+
+        // Second anonymous request hits cache.
+        let r2 = router.handle_in_memory(make_req("/profile", &[("Host", "app.example")]));
+        assert_eq!(r2.headers().get("x-cache"), Some("HIT"));
+        assert_eq!(body_string(r2), "anon:1");
+
+        // Request with Authorization MUST bypass lookup AND NOT overwrite cache.
+        let r3 = router.handle_in_memory(make_req(
+            "/profile",
+            &[
+                ("Host", "app.example"),
+                ("Authorization", "Bearer secret-a"),
+            ],
+        ));
+        assert_eq!(r3.headers().get("x-cache"), Some("BYPASS"));
+        assert_eq!(body_string(r3), "Bearer secret-a:2");
+
+        // Request with Cookie MUST bypass lookup AND NOT store private body.
+        let r4 = router.handle_in_memory(make_req(
+            "/profile",
+            &[("Host", "app.example"), ("Cookie", "sid=user-b")],
+        ));
+        assert_eq!(r4.headers().get("x-cache"), Some("BYPASS"));
+        assert_eq!(body_string(r4), "sid=user-b:3");
+
+        // Authenticated request on an uncached route must never populate cache for others.
+        let r5 = router.handle_in_memory(make_req(
+            "/profile?fresh=1",
+            &[
+                ("Host", "app.example"),
+                ("Authorization", "Bearer secret-c"),
+            ],
+        ));
+        assert_eq!(r5.headers().get("x-cache"), Some("BYPASS"));
+        assert_eq!(cache.len(), 1);
+    }
+
+    #[test]
+    fn set_cookie_private_and_no_store_are_never_cached() {
+        let cache = ResponseCache::new(16, 64 * 1024, Duration::from_secs(60));
+        let mut router = Router::new();
+        router.use_middleware(cache.clone());
+        router
+            .get("/set-cookie", |_| {
+                Response::ok()
+                    .set_cookie(SetCookie::new("sid", "abc").same_site(SameSite::Lax))
+                    .text("logged-in")
+            })
+            .unwrap();
+        router
+            .get("/private", |_| {
+                Response::ok()
+                    .header("Cache-Control", "max-age=60")
+                    .header("Cache-Control", "private")
+                    .text("secret")
+            })
+            .unwrap();
+        router
+            .get("/no-store", |_| {
+                Response::ok()
+                    .header("Cache-Control", "no-store")
+                    .text("ephemeral")
+            })
+            .unwrap();
+
+        for path in ["/set-cookie", "/private", "/no-store"] {
+            let resp = router.handle_in_memory(make_req(path, &[("Host", "app.example")]));
+            assert_eq!(
+                resp.headers().get("x-cache"),
+                Some("BYPASS"),
+                "path {path} must not be stored"
+            );
+        }
+        assert!(cache.is_empty());
+
+        // Even with respect_cache_control(false), Set-Cookie / private / no-store stay uncached.
+        let lenient =
+            ResponseCache::new(16, 64 * 1024, Duration::from_secs(60)).respect_cache_control(false);
+        let mut r2 = Router::new();
+        r2.use_middleware(lenient.clone());
+        r2.get("/set-cookie", |_| {
+            Response::ok()
+                .set_cookie(SetCookie::new("sid", "xyz"))
+                .text("x")
+        })
+        .unwrap();
+        r2.get("/private", |_| {
+            Response::ok()
+                .header("Cache-Control", "private=\"Set-Cookie\", max-age=30")
+                .text("x")
+        })
+        .unwrap();
+        assert_eq!(
+            r2.handle_in_memory(make_req("/set-cookie", &[]))
+                .headers()
+                .get("x-cache"),
+            Some("BYPASS")
+        );
+        assert_eq!(
+            r2.handle_in_memory(make_req("/private", &[]))
+                .headers()
+                .get("x-cache"),
+            Some("BYPASS")
+        );
+        assert!(lenient.is_empty());
+    }
+
+    #[test]
+    fn cache_keys_isolate_by_normalized_host() {
+        let cache = ResponseCache::new(16, 64 * 1024, Duration::from_secs(60));
+        let mut router = Router::new();
+        router.use_middleware(cache.clone());
+        router
+            .get("/tenant", |req| {
+                Response::ok().text(req.header("host").unwrap_or("none").to_owned())
+            })
+            .unwrap();
+
+        let a1 = router.handle_in_memory(make_req("/tenant", &[("Host", "Alpha.Example")]));
+        assert_eq!(a1.headers().get("x-cache"), Some("MISS"));
+        assert_eq!(body_string(a1), "Alpha.Example");
+
+        // Same host in different casing hits the same entry.
+        let a2 = router.handle_in_memory(make_req("/tenant", &[("Host", "alpha.example")]));
+        assert_eq!(a2.headers().get("x-cache"), Some("HIT"));
+        assert_eq!(body_string(a2), "Alpha.Example");
+
+        // Different host must NOT collide with Alpha.Example.
+        let b1 = router.handle_in_memory(make_req("/tenant", &[("Host", "beta.example")]));
+        assert_eq!(b1.headers().get("x-cache"), Some("MISS"));
+        assert_eq!(body_string(b1), "beta.example");
+        assert_eq!(cache.len(), 2);
+    }
+
+    #[test]
+    fn vary_map_is_bounded_by_max_entries() {
+        let max_entries = 4;
+        let cache = ResponseCache::new(max_entries, 64 * 1024, Duration::from_secs(60));
+        let mut router = Router::new();
+        router.use_middleware(cache.clone());
+        router
+            .get("/item/:id", |req| {
+                let id = req.param("id").unwrap_or("0").to_owned();
+                Response::ok()
+                    .header("Vary", "Accept-Encoding")
+                    .text(format!("item-{id}"))
+            })
+            .unwrap();
+
+        for i in 0..50 {
+            let path = format!("/item/{i}");
+            let _ = router.handle_in_memory(make_req(
+                &path,
+                &[("Host", "cdn.example"), ("Accept-Encoding", "gzip")],
+            ));
+        }
+
+        let (entries_len, vary_len) = {
+            let g = cache.inner.lock().unwrap();
+            (g.entries.len(), g.vary_map.len())
+        };
+        assert!(entries_len <= max_entries);
+        assert!(
+            vary_len <= max_entries,
+            "vary_map grew unbounded: {vary_len} > {max_entries}"
+        );
+    }
+
+    #[test]
+    fn range_206_and_huge_max_age_do_not_poison_or_panic() {
+        let cache = ResponseCache::new(16, 64 * 1024, Duration::from_secs(60));
+        let mut router = Router::new();
+        router.use_middleware(cache.clone());
+        router
+            .get("/file", |req| {
+                if req.header("range").is_some() {
+                    Response::new(StatusCode::PARTIAL_CONTENT).text("part")
+                } else {
+                    Response::ok().text("full-file")
+                }
+            })
+            .unwrap();
+        router
+            .get("/huge-ttl", |_req| {
+                Response::ok()
+                    .header("Cache-Control", "public, max-age=18446744073709551615")
+                    .text("ok")
+            })
+            .unwrap();
+
+        let partial = router.handle_in_memory(make_req(
+            "/file",
+            &[("Host", "a.example"), ("Range", "bytes=0-3")],
+        ));
+        assert_eq!(partial.status_code(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(partial.headers().get("x-cache"), Some("BYPASS"));
+        assert_eq!(cache.len(), 0);
+
+        let full = router.handle_in_memory(make_req("/file", &[("Host", "a.example")]));
+        assert_eq!(full.status_code(), StatusCode::OK);
+        assert_eq!(body_string(full), "full-file");
+
+        let huge = router.handle_in_memory(make_req("/huge-ttl", &[("Host", "a.example")]));
+        assert_eq!(huge.status_code(), StatusCode::OK);
+        assert_eq!(huge.headers().get("x-cache"), Some("BYPASS"));
+    }
 }

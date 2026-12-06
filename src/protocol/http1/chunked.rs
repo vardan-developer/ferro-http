@@ -309,3 +309,91 @@ pub fn write_final_chunk(trailers: Option<&HeaderMap>, out: &mut Vec<u8>) {
     }
     out.extend_from_slice(b"\r\n");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_multi_chunk_with_extensions_and_trailers() {
+        let wire = b"5;ext=1\r\nHello\r\n7\r\n, world\r\n0\r\nX-Checksum: abc123\r\n\r\n";
+        let mut dec = ChunkedDecoder::new(1024);
+        let mut out = Vec::new();
+        match dec.decode(wire, &mut out) {
+            BodyDecode::Complete { consumed, trailers } => {
+                assert_eq!(consumed, wire.len());
+                assert_eq!(out, b"Hello, world");
+                assert_eq!(trailers.get("x-checksum"), Some("abc123"));
+            }
+            _ => panic!("expected complete chunked body"),
+        }
+    }
+
+    #[test]
+    fn decodes_byte_by_byte() {
+        let wire = b"4\r\nRust\r\n0\r\n\r\n";
+        let mut dec = ChunkedDecoder::new(1024);
+        let mut out = Vec::new();
+        let mut buf = Vec::new();
+        let mut done = false;
+        for &b in wire {
+            buf.push(b);
+            match dec.decode(&buf, &mut out) {
+                BodyDecode::NeedMore { consumed } => {
+                    buf.drain(..consumed);
+                }
+                BodyDecode::Complete { consumed, .. } => {
+                    buf.drain(..consumed);
+                    done = true;
+                    break;
+                }
+                BodyDecode::Error { status, .. } => panic!("unexpected error: {status}"),
+            }
+        }
+        assert!(done);
+        assert_eq!(out, b"Rust");
+        assert!(buf.is_empty());
+    }
+
+    #[test]
+    fn rejects_chunk_size_overflow() {
+        let wire = b"10000000000000000\r\nabc\r\n";
+        let mut dec = ChunkedDecoder::new(1024);
+        let mut out = Vec::new();
+        assert!(matches!(
+            dec.decode(wire, &mut out),
+            BodyDecode::Error {
+                status: StatusCode::BAD_REQUEST,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn enforces_max_body_limit() {
+        let wire = b"a\r\n0123456789\r\n0\r\n\r\n";
+        let mut dec = ChunkedDecoder::new(5);
+        let mut out = Vec::new();
+        assert!(matches!(
+            dec.decode(wire, &mut out),
+            BodyDecode::Error {
+                status: StatusCode::PAYLOAD_TOO_LARGE,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn rejects_bare_lf_in_chunk_framing() {
+        let wire = b"4\nRust\n0\n\n";
+        let mut dec = ChunkedDecoder::new(1024);
+        let mut out = Vec::new();
+        assert!(matches!(
+            dec.decode(wire, &mut out),
+            BodyDecode::Error {
+                status: StatusCode::BAD_REQUEST,
+                ..
+            }
+        ));
+    }
+}

@@ -122,7 +122,10 @@ pub fn write_h3_control_stream_init_with_qpack(
     encode_varint(H3_STREAM_CONTROL, out);
     write_h3_settings(
         &[
-            (H3_SETTINGS_QPACK_MAX_TABLE_CAPACITY, qpack_max_table_capacity),
+            (
+                H3_SETTINGS_QPACK_MAX_TABLE_CAPACITY,
+                qpack_max_table_capacity,
+            ),
             (H3_SETTINGS_MAX_FIELD_SECTION_SIZE, max_field_section_size),
             (H3_SETTINGS_QPACK_BLOCKED_STREAMS, qpack_blocked_streams),
             (H3_SETTINGS_ENABLE_CONNECT_PROTOCOL, 1),

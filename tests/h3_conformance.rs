@@ -7,14 +7,14 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use ferro_http::protocol::h3::frame::{
+use ferro_http::__internal::protocol::h3::frame::{
     parse_h3_frame, parse_h3_settings, write_h3_settings, H3FrameParse, H3_FRAME_SETTINGS,
     H3_SETTINGS_ERROR, H3_SETTINGS_MAX_FIELD_SECTION_SIZE, H3_SETTINGS_QPACK_MAX_TABLE_CAPACITY,
 };
-use ferro_http::protocol::h3::qpack::{
+use ferro_http::__internal::protocol::h3::qpack::{
     decode_qpack_block, encode_qpack_headers, QpackError, QPACK_STATIC_TABLE,
 };
-use ferro_http::protocol::h3::varint::{decode_varint, encode_varint, MAX_VARINT};
+use ferro_http::__internal::protocol::h3::varint::{decode_varint, encode_varint, MAX_VARINT};
 use ferro_http::{
     block_on, quic_is_available, sleep, App, Backend, Client, ClientConfig, Compression, H3Client,
     HeaderMap, JsonValue, Method, Response, ServerConfig, StatusCode, TlsConfig,
@@ -142,9 +142,7 @@ fn curl_supports_http3() -> bool {
     Command::new("curl")
         .arg("--version")
         .output()
-        .map(|o| {
-            o.status.success() && String::from_utf8_lossy(&o.stdout).contains("HTTP3")
-        })
+        .map(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).contains("HTTP3"))
         .unwrap_or(false)
 }
 
@@ -342,7 +340,9 @@ fn http3_live_server_client_multiplexing_and_curl_interop() {
 
         let server = app.start_background().unwrap();
         let tcp_addr = server.addr();
-        let h3_addr = server.http3_addr().expect("HTTP/3 UDP address must be bound");
+        let h3_addr = server
+            .http3_addr()
+            .expect("HTTP/3 UDP address must be bound");
 
         block_on(async {
             // 1. TCP HTTPS response MUST advertise `Alt-Svc: h3=":<h3_port>"; ma=86400`.
@@ -387,7 +387,10 @@ fn http3_live_server_client_multiplexing_and_curl_interop() {
                 .get_h3(format!("https://localhost:{}/hello", h3_addr.port()))
                 .send()
                 .await;
-            assert!(bad_res.is_err(), "untrusted self-signed CA must fail QUIC verify");
+            assert!(
+                bad_res.is_err(),
+                "untrusted self-signed CA must fail QUIC verify"
+            );
 
             // 4. POST JSON + auto-decompression + async + blocking + stream + static file over HTTP/3.
             let mut req_json = JsonValue::object();
@@ -561,7 +564,10 @@ fn http3_live_server_client_multiplexing_and_curl_interop() {
                 .output()
                 .unwrap();
             assert!(out.status.success());
-            assert_eq!(String::from_utf8(out.stdout).unwrap(), expected_compressible);
+            assert_eq!(
+                String::from_utf8(out.stdout).unwrap(),
+                expected_compressible
+            );
 
             let out = Command::new("curl")
                 .args([

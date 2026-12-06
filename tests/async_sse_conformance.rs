@@ -105,10 +105,7 @@ fn start_async_sse_server(
     });
 
     app.get_async("/delay/:ms", |req| async move {
-        let ms: u64 = req
-            .param("ms")
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(50);
+        let ms: u64 = req.param("ms").and_then(|s| s.parse().ok()).unwrap_or(50);
         sleep(Duration::from_millis(ms)).await;
         Response::ok().text(format!("slept:{ms}:{}", req.version()))
     })
@@ -132,7 +129,7 @@ fn start_async_sse_server(
     })
     .unwrap();
 
-    app.get_async("/panic-async", |_req| async move {
+    app.get_async::<_, _, Response>("/panic-async", |_req| async move {
         sleep(Duration::from_millis(5)).await;
         panic!("simulated async panic");
     })
@@ -217,13 +214,18 @@ fn run_async_sse_suite(backend: Backend) {
             threads.push(thread::spawn(move || {
                 let mut s = TcpStream::connect(plain_addr).unwrap();
                 s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-                s.write_all(b"GET /delay/80 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
-                    .unwrap();
+                s.write_all(
+                    b"GET /delay/80 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+                )
+                .unwrap();
                 let resp = read_all_retry(&mut s);
                 assert!(resp.starts_with("HTTP/1.1 200 OK"), "got: {resp}");
                 assert!(resp.contains("slept:80:HTTP/1.1"), "got: {resp}");
                 assert!(resp.contains("X-Async-Layer: active"), "got: {resp}");
-                assert!(resp.contains("Access-Control-Allow-Origin: *"), "got: {resp}");
+                assert!(
+                    resp.contains("Access-Control-Allow-Origin: *"),
+                    "got: {resp}"
+                );
             }));
         }
         for t in threads {
@@ -356,8 +358,14 @@ fn run_async_sse_suite(backend: Backend) {
             assert!(out_s.contains("s1-line2-4"), "missing s1:\n{out_s}");
             assert!(out_s.contains("s2-line2-4"), "missing s2:\n{out_s}");
             assert!(out_s.contains("s3-line2-4"), "missing s3:\n{out_s}");
-            assert!(out_s.contains("slept:30:HTTP/2.0"), "missing async delay:\n{out_s}");
-            assert!(out_s.contains("bg-ok:60"), "missing async pipeline:\n{out_s}");
+            assert!(
+                out_s.contains("slept:30:HTTP/2.0"),
+                "missing async delay:\n{out_s}"
+            );
+            assert!(
+                out_s.contains("bg-ok:60"),
+                "missing async pipeline:\n{out_s}"
+            );
         }
     }
 

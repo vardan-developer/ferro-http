@@ -64,8 +64,7 @@ impl FrameHeader {
         let length = ((buf[0] as usize) << 16) | ((buf[1] as usize) << 8) | (buf[2] as usize);
         let frame_type = buf[3];
         let flags = buf[4];
-        let stream_id =
-            u32::from_be_bytes([buf[5], buf[6], buf[7], buf[8]]) & 0x7FFF_FFFF;
+        let stream_id = u32::from_be_bytes([buf[5], buf[6], buf[7], buf[8]]) & 0x7FFF_FFFF;
         Some(Self {
             length,
             frame_type,

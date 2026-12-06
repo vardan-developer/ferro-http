@@ -10,15 +10,15 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ferro_http::protocol::h2::frame::{
+use ferro_http::__internal::protocol::h2::frame::{
     write_data_frame, write_headers_block, write_rst_stream, write_settings, write_settings_ack,
     FrameHeader, CLIENT_PREFACE, ERR_ENHANCE_YOUR_CALM, ERR_NO_ERROR, FLAG_ACK, FLAG_END_STREAM,
     FRAME_DATA, FRAME_GOAWAY, FRAME_HEADERS, FRAME_HEADER_LEN, FRAME_RST_STREAM, FRAME_SETTINGS,
     FRAME_WINDOW_UPDATE,
 };
-use ferro_http::protocol::h2::hpack::{HpackDecoder, HpackEncoder};
-use ferro_http::protocol::ws::frame::{apply_mask_in_place, OP_TEXT};
-use ferro_http::protocol::ws::handshake::compute_accept_key;
+use ferro_http::__internal::protocol::h2::hpack::{HpackDecoder, HpackEncoder};
+use ferro_http::__internal::protocol::ws::frame::{apply_mask_in_place, OP_TEXT};
+use ferro_http::__internal::protocol::ws::handshake::compute_accept_key;
 use ferro_http::{
     available_encodings, block_on, sleep, App, Backend, BodySink, Client, ClientConfig,
     Compression, Encoding, HeaderMap, Method, Metrics, PanicRecovery, RateLimiter, RequestId,
@@ -194,7 +194,11 @@ fn client_auto_decompression_and_streaming_sse() {
             assert_eq!(stream_resp.status(), StatusCode::OK);
 
             let t0 = Instant::now();
-            let first = stream_resp.next_chunk().await.unwrap().expect("first chunk");
+            let first = stream_resp
+                .next_chunk()
+                .await
+                .unwrap()
+                .expect("first chunk");
             let first_ms = t0.elapsed().as_millis();
             assert!(
                 String::from_utf8_lossy(&first).contains("tick-1"),
@@ -721,9 +725,9 @@ fn h2_rapid_reset_defense_and_streaming_body_sink_uploads() {
                 while send_window == 0 {
                     let (hdr, payload) = read_h2_frame(&mut sock).unwrap();
                     if hdr.frame_type == FRAME_WINDOW_UPDATE && hdr.stream_id == 1 {
-                        let inc = u32::from_be_bytes([
-                            payload[0], payload[1], payload[2], payload[3],
-                        ]) & 0x7FFF_FFFF;
+                        let inc =
+                            u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]])
+                                & 0x7FFF_FFFF;
                         send_window += inc as usize;
                     }
                 }
@@ -879,7 +883,9 @@ fn production_middleware_rate_limiter_metrics_and_request_id() {
                 .await
                 .unwrap();
             assert_eq!(r2.status(), StatusCode::OK);
-            let gen_id = r2.header("x-request-id").expect("auto generated request id");
+            let gen_id = r2
+                .header("x-request-id")
+                .expect("auto generated request id");
             assert!(!gen_id.is_empty());
             assert_eq!(r2.text().unwrap(), format!("async-rid={gen_id}"));
             assert_eq!(r2.header("x-ratelimit-remaining"), Some("1"));
@@ -937,6 +943,71 @@ fn production_middleware_rate_limiter_metrics_and_request_id() {
             let snap = metrics.snapshot();
             assert_eq!(snap.in_flight, 0);
             assert_eq!(snap.requests_total, 5);
+        });
+
+        server.shutdown();
+    }
+}
+
+#[test]
+fn worker_survives_uncaught_handler_panic_without_panic_recovery() {
+    for backend in backends_to_test() {
+        // Deliberately 1 worker and NO PanicRecovery middleware: an uncaught panic must return
+        // 500 without terminating the worker thread.
+        let mut cfg = base_config(backend);
+        cfg.scaling.min_workers = 1;
+        cfg.scaling.max_workers = 1;
+        let mut app = App::with_config(cfg);
+        app.get("/panic-sync", |_| -> Response {
+            panic!("uncaught sync handler panic");
+        })
+        .unwrap();
+        app.get_async::<_, _, Response>("/panic-async", |_| async move {
+            sleep(Duration::from_millis(5)).await;
+            panic!("uncaught async handler panic");
+        })
+        .unwrap();
+        app.get("/ok", |_| "still-alive").unwrap();
+
+        let server = app.start_background().unwrap();
+        let addr = server.addr();
+
+        block_on(async {
+            let client = Client::new();
+
+            let r1 = client
+                .get(format!("http://{addr}/panic-sync"))
+                .timeout(Duration::from_secs(3))
+                .send()
+                .await
+                .expect("panicking sync handler must return 500, not hang");
+            assert_eq!(r1.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+            let r2 = client
+                .get(format!("http://{addr}/ok"))
+                .timeout(Duration::from_secs(3))
+                .send()
+                .await
+                .expect("worker must remain alive after sync panic");
+            assert_eq!(r2.status(), StatusCode::OK);
+            assert_eq!(r2.text().unwrap(), "still-alive");
+
+            let r3 = client
+                .get(format!("http://{addr}/panic-async"))
+                .timeout(Duration::from_secs(3))
+                .send()
+                .await
+                .expect("panicking async handler must return 500, not hang");
+            assert_eq!(r3.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+            let r4 = client
+                .get(format!("http://{addr}/ok"))
+                .timeout(Duration::from_secs(3))
+                .send()
+                .await
+                .expect("worker must remain alive after async panic");
+            assert_eq!(r4.status(), StatusCode::OK);
+            assert_eq!(r4.text().unwrap(), "still-alive");
         });
 
         server.shutdown();

@@ -10,10 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ferro_http::protocol::ws::frame::{
-    apply_mask_in_place, OP_CLOSE, OP_TEXT,
-};
-use ferro_http::protocol::ws::handshake::compute_accept_key;
+use ferro_http::__internal::protocol::ws::frame::{apply_mask_in_place, OP_CLOSE, OP_TEXT};
+use ferro_http::__internal::protocol::ws::handshake::compute_accept_key;
 use ferro_http::{
     fetch, sleep, App, Backend, BodyStream, Client, ClientConfig, JsonValue, Method, Response,
     ReverseProxy, ServerConfig, StatusCode, TlsConfig, TlsVersion, WsAccept, WsConn, WsHandler,
@@ -168,12 +166,19 @@ fn ws_handshake(addr: SocketAddr, path: &str) -> TcpStream {
     let mut buf = Vec::new();
     let mut b = [0u8; 1];
     while !buf.ends_with(b"\r\n\r\n") {
-        let n = s.read(&mut b).unwrap();
+        let n = match s.read(&mut b) {
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => panic!("ws handshake read failed: {e}"),
+        };
         assert!(n > 0, "unexpected EOF during ws handshake");
         buf.push(b[0]);
     }
     let head = String::from_utf8_lossy(&buf);
-    assert!(head.starts_with("HTTP/1.1 101"), "handshake failed:\n{head}");
+    assert!(
+        head.starts_with("HTTP/1.1 101"),
+        "handshake failed:\n{head}"
+    );
     assert!(head.contains(&compute_accept_key(key)));
     s
 }
@@ -304,8 +309,14 @@ fn run_gap1_ws_pubsub(backend: Backend) {
 
     // Client A broadcasts -> B and C receive immediately, A is excluded.
     ws_send_masked(&mut a, OP_TEXT, b"hello from A");
-    assert_eq!(ws_read_server_frame(&mut b), (OP_TEXT, b"hello from A".to_vec()));
-    assert_eq!(ws_read_server_frame(&mut c), (OP_TEXT, b"hello from A".to_vec()));
+    assert_eq!(
+        ws_read_server_frame(&mut b),
+        (OP_TEXT, b"hello from A".to_vec())
+    );
+    assert_eq!(
+        ws_read_server_frame(&mut c),
+        (OP_TEXT, b"hello from A".to_vec())
+    );
 
     // External HTTP POST pushes via WsHub -> A, B, and C all receive without sending anything!
     let mut http = TcpStream::connect(addr).unwrap();
@@ -317,9 +328,18 @@ fn run_gap1_ws_pubsub(backend: Backend) {
     http.read_to_string(&mut resp_text).unwrap();
     assert!(resp_text.contains("delivered=3"), "got:\n{resp_text}");
 
-    assert_eq!(ws_read_server_frame(&mut a), (OP_TEXT, b"server alert".to_vec()));
-    assert_eq!(ws_read_server_frame(&mut b), (OP_TEXT, b"server alert".to_vec()));
-    assert_eq!(ws_read_server_frame(&mut c), (OP_TEXT, b"server alert".to_vec()));
+    assert_eq!(
+        ws_read_server_frame(&mut a),
+        (OP_TEXT, b"server alert".to_vec())
+    );
+    assert_eq!(
+        ws_read_server_frame(&mut b),
+        (OP_TEXT, b"server alert".to_vec())
+    );
+    assert_eq!(
+        ws_read_server_frame(&mut c),
+        (OP_TEXT, b"server alert".to_vec())
+    );
 
     // External WsSender::close() on C pushes close frame cleanly & auto-prunes C from hub.
     let c_sender = last_sender.lock().unwrap().clone().expect("c sender");
@@ -338,8 +358,14 @@ fn run_gap1_ws_pubsub(backend: Backend) {
     assert!(c_sender.is_closed());
     let delivered = hub.publish_text("lobby", "after-kick");
     assert_eq!(delivered, 2);
-    assert_eq!(ws_read_server_frame(&mut a), (OP_TEXT, b"after-kick".to_vec()));
-    assert_eq!(ws_read_server_frame(&mut b), (OP_TEXT, b"after-kick".to_vec()));
+    assert_eq!(
+        ws_read_server_frame(&mut a),
+        (OP_TEXT, b"after-kick".to_vec())
+    );
+    assert_eq!(
+        ws_read_server_frame(&mut b),
+        (OP_TEXT, b"after-kick".to_vec())
+    );
     assert_eq!(hub.topic_count("lobby"), 2);
 
     drop(a);
@@ -362,7 +388,10 @@ fn run_gap2_json_form_multipart(backend: Backend) {
 
     app.post("/api/json", |req| match req.json() {
         Ok(val) => {
-            let name = val.get("name").and_then(JsonValue::as_str).unwrap_or("anon");
+            let name = val
+                .get("name")
+                .and_then(JsonValue::as_str)
+                .unwrap_or("anon");
             let count = val.get("count").and_then(JsonValue::as_i64).unwrap_or(0);
             let out = JsonValue::object()
                 .field("greeting", format!("hi {name}"))
@@ -520,14 +549,8 @@ fn run_gap3_sni_reload_mtls_unix(backend: Backend) {
         &ca_cert,
         &ca_key,
     );
-    let (client_cert, client_key) = gen_signed_cert(
-        dir.path(),
-        "alice",
-        "alice-client",
-        None,
-        &ca_cert,
-        &ca_key,
-    );
+    let (client_cert, client_key) =
+        gen_signed_cert(dir.path(), "alice", "alice-client", None, &ca_cert, &ca_key);
     let (rogue_client_cert, rogue_client_key) = gen_signed_cert(
         dir.path(),
         "mallory",
@@ -588,7 +611,10 @@ with socket.create_connection(('127.0.0.1', {port}), timeout=5) as sock:
 
     // Failed reload must return Err and leave live certs intact.
     assert!(server
-        .reload_tls(&TlsConfig::new("/nonexistent/cert.pem", "/nonexistent/key.pem"))
+        .reload_tls(&TlsConfig::new(
+            "/nonexistent/cert.pem",
+            "/nonexistent/key.pem"
+        ))
         .is_err());
     assert_eq!(inspect_cn("default.test"), "default.test");
 
@@ -706,7 +732,10 @@ ssock.close()
         ])
         .output()
         .unwrap();
-    assert!(!no_cert.status.success(), "mTLS must reject missing client cert");
+    assert!(
+        !no_cert.status.success(),
+        "mTLS must reject missing client cert"
+    );
 
     // Rogue untrusted CA client cert MUST be rejected!
     let rogue = Command::new("curl")
@@ -722,7 +751,10 @@ ssock.close()
         ])
         .output()
         .unwrap();
-    assert!(!rogue.status.success(), "mTLS must reject rogue client cert");
+    assert!(
+        !rogue.status.success(),
+        "mTLS must reject rogue client cert"
+    );
 
     mtls_srv.shutdown();
 
@@ -759,10 +791,16 @@ ssock.close()
         "curl --unix-socket failed: {}",
         String::from_utf8_lossy(&uds_out.stderr)
     );
-    assert_eq!(String::from_utf8_lossy(&uds_out.stdout), "unix-ok path=/unix-hello");
+    assert_eq!(
+        String::from_utf8_lossy(&uds_out.stdout),
+        "unix-ok path=/unix-hello"
+    );
 
     uds_srv.shutdown();
-    assert!(!uds_path.exists(), "Unix socket file should be unlinked on shutdown");
+    assert!(
+        !uds_path.exists(),
+        "Unix socket file should be unlinked on shutdown"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -889,9 +927,7 @@ fn run_gap4_client_and_reverse_proxy(backend: Backend) {
     gw_app
         .proxy_handler("/uds", ReverseProxy::unix(&uds_path).strip_prefix("/uds"))
         .unwrap();
-    gw_app
-        .proxy("/dead", "http://127.0.0.1:1")
-        .unwrap();
+    gw_app.proxy("/dead", "http://127.0.0.1:1").unwrap();
 
     let tls_client = Client::with_config(ClientConfig {
         ca_pem: Some(ca_cert.clone()),
@@ -981,7 +1017,10 @@ fn run_gap4_client_and_reverse_proxy(backend: Backend) {
         .unwrap();
     assert!(p1.status.success());
     let p1_s = String::from_utf8_lossy(&p1.stdout);
-    assert!(p1_s.contains("x-upstream: yes") || p1_s.contains("X-Upstream: yes"), "got:\n{p1_s}");
+    assert!(
+        p1_s.contains("x-upstream: yes") || p1_s.contains("X-Upstream: yes"),
+        "got:\n{p1_s}"
+    );
     assert!(
         p1_s.contains("q=rust|body=payload-xyz|xff=127.0.0.1|xfp=http"),
         "got:\n{p1_s}"
@@ -989,7 +1028,14 @@ fn run_gap4_client_and_reverse_proxy(backend: Backend) {
 
     // ReverseProxy passes 302 redirect through to client without swallowing it.
     let redir = Command::new("curl")
-        .args(["-sS", "-o", "/dev/null", "-w", "%{http_code}", &format!("http://127.0.0.1:{gw_port}/api/redir")])
+        .args([
+            "-sS",
+            "-o",
+            "/dev/null",
+            "-w",
+            "%{http_code}",
+            &format!("http://127.0.0.1:{gw_port}/api/redir"),
+        ])
         .output()
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&redir.stdout), "302");
@@ -1010,7 +1056,14 @@ fn run_gap4_client_and_reverse_proxy(backend: Backend) {
 
     // ReverseProxy -> unreachable upstream returns 502 Bad Gateway.
     let dead = Command::new("curl")
-        .args(["-sS", "-o", "/dev/null", "-w", "%{http_code}", &format!("http://127.0.0.1:{gw_port}/dead/x")])
+        .args([
+            "-sS",
+            "-o",
+            "/dev/null",
+            "-w",
+            "%{http_code}",
+            &format!("http://127.0.0.1:{gw_port}/dead/x"),
+        ])
         .output()
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&dead.stdout), "502");
@@ -1020,14 +1073,14 @@ fn run_gap4_client_and_reverse_proxy(backend: Backend) {
     let handles: Vec<_> = (0..40)
         .map(|_| {
             thread::spawn(move || {
-                let mut s = TcpStream::connect(SocketAddr::new(
-                    IpAddr::V4(Ipv4Addr::LOCALHOST),
-                    gw_port,
-                ))
-                .unwrap();
+                let mut s =
+                    TcpStream::connect(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), gw_port))
+                        .unwrap();
                 s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-                s.write_all(b"GET /api/slow/40 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
-                    .unwrap();
+                s.write_all(
+                    b"GET /api/slow/40 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+                )
+                .unwrap();
                 let mut resp = String::new();
                 s.read_to_string(&mut resp).unwrap();
                 assert!(resp.contains("slept-40"), "got:\n{resp}");

@@ -266,12 +266,22 @@ pub fn encode_proxy_v2(src: SocketAddr, dst: SocketAddr) -> Vec<u8> {
 /// Encodes an HAProxy PROXY protocol v1 text header.
 pub fn encode_proxy_v1(src: SocketAddr, dst: SocketAddr) -> Vec<u8> {
     match (src, dst) {
-        (SocketAddr::V4(s), SocketAddr::V4(d)) => {
-            format!("PROXY TCP4 {} {} {} {}\r\n", s.ip(), d.ip(), s.port(), d.port()).into_bytes()
-        }
-        (SocketAddr::V6(s), SocketAddr::V6(d)) => {
-            format!("PROXY TCP6 {} {} {} {}\r\n", s.ip(), d.ip(), s.port(), d.port()).into_bytes()
-        }
+        (SocketAddr::V4(s), SocketAddr::V4(d)) => format!(
+            "PROXY TCP4 {} {} {} {}\r\n",
+            s.ip(),
+            d.ip(),
+            s.port(),
+            d.port()
+        )
+        .into_bytes(),
+        (SocketAddr::V6(s), SocketAddr::V6(d)) => format!(
+            "PROXY TCP6 {} {} {} {}\r\n",
+            s.ip(),
+            d.ip(),
+            s.port(),
+            d.port()
+        )
+        .into_bytes(),
         _ => b"PROXY UNKNOWN\r\n".to_vec(),
     }
 }

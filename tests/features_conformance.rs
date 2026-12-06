@@ -9,15 +9,20 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[cfg(feature = "otlp")]
+use ferro_http::OtlpExporter;
+#[cfg(feature = "cache")]
+use ferro_http::ResponseCache;
 use ferro_http::{
     async_channel, base64url_decode, base64url_encode, block_on, decode_grpc_frame,
     encode_grpc_frame, ktls_rx_activations, ktls_tx_activations, sign_es256_jwt, sign_hs256_jwt,
-    sign_rs256_jwt, spawn, AcmeChallengeStore, AcmeClient, AcmeConfig, App, Backend, Client,
-    ClientConfig, FromJson, GrpcStatus, JsonError, JsonObject, JsonScanner, JsonValue, JsonWriter,
-    JwtAuth, JwtClaims, LoadBalance, Metrics, OtlpExporter, Response, ResponseCache, ReverseProxy,
-    ServerConfig, StaticFiles, StatusCode, TlsConfig, ToJson, TraceContext, WsAccept, WsClient,
-    WsClientConfig, WsConn, WsHandler, WsMessage,
+    sign_rs256_jwt, spawn, App, Backend, Client, ClientConfig, FromJson, GrpcStatus, JsonError,
+    JsonObject, JsonScanner, JsonValue, JsonWriter, JwtAuth, JwtClaims, LoadBalance, Metrics,
+    Response, ReverseProxy, ServerConfig, StaticFiles, StatusCode, TlsConfig, ToJson, TraceContext,
+    WsAccept, WsClient, WsClientConfig, WsConn, WsHandler, WsMessage,
 };
+#[cfg(feature = "acme")]
+use ferro_http::{AcmeChallengeStore, AcmeClient, AcmeConfig};
 
 static TMP_SEQ: AtomicUsize = AtomicUsize::new(1);
 
@@ -205,8 +210,10 @@ fn phase10_1_full_ktls_rx_tx_across_h1_h2_ws_sendfile() {
             Response::ok().text(format!("ok:{}:{}", req.version().as_str(), req.path()))
         })
         .unwrap();
-        app.post("/echo", |req| Response::ok().bytes(req.body_bytes().to_vec()))
-            .unwrap();
+        app.post("/echo", |req| {
+            Response::ok().bytes(req.body_bytes().to_vec())
+        })
+        .unwrap();
         app.mount_static("/files", &static_dir).unwrap();
         app.ws("/ws", |_, _| Ok(WsAccept::new(EchoWsHandler)))
             .unwrap();
@@ -682,8 +689,16 @@ fn phase10_3_rs256_es256_jwks_precompressed_static_and_response_cache() {
     let static_dir = dir.path().join("static");
     fs::create_dir_all(&static_dir).unwrap();
     fs::write(static_dir.join("app.js"), b"console.log('raw');").unwrap();
-    fs::write(static_dir.join("app.js.gz"), b"FAKE-GZIP-BYTES-FOR-SENDFILE").unwrap();
-    fs::write(static_dir.join("app.js.zst"), b"FAKE-ZSTD-BYTES-FOR-SENDFILE").unwrap();
+    fs::write(
+        static_dir.join("app.js.gz"),
+        b"FAKE-GZIP-BYTES-FOR-SENDFILE",
+    )
+    .unwrap();
+    fs::write(
+        static_dir.join("app.js.zst"),
+        b"FAKE-ZSTD-BYTES-FOR-SENDFILE",
+    )
+    .unwrap();
 
     let hits = Arc::new(AtomicUsize::new(0));
     let hits_c = Arc::clone(&hits);
@@ -693,6 +708,7 @@ fn phase10_3_rs256_es256_jwks_precompressed_static_and_response_cache() {
     let priv_hits_c = Arc::clone(&priv_hits);
 
     let mut api_app = App::with_config(cfg_with_workers(1));
+    #[cfg(feature = "cache")]
     api_app.use_middleware(ResponseCache::new(2, 64 * 1024, Duration::from_secs(30)));
     api_app
         .get("/cached", move |_| {
@@ -724,7 +740,9 @@ fn phase10_3_rs256_es256_jwks_precompressed_static_and_response_cache() {
         .unwrap()
         .strip_prefix("/assets")
         .precompressed(true);
-    api_app.route_handler(ferro_http::Method::Get, "/assets/*path", static_handler).unwrap();
+    api_app
+        .route_handler(ferro_http::Method::Get, "/assets/*path", static_handler)
+        .unwrap();
     let api_srv = api_app.start_background().unwrap();
     let api_port = api_srv.addr().port();
 
@@ -810,65 +828,70 @@ fn phase10_3_rs256_es256_jwks_precompressed_static_and_response_cache() {
         assert_eq!(raw.body_bytes(), b"console.log('raw');");
 
         // C. LRU ResponseCache: MISS -> HIT -> 304 Not Modified -> Vary -> no-store BYPASS.
-        let c1 = client
-            .get(format!("http://127.0.0.1:{api_port}/cached"))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(c1.status(), StatusCode::OK);
-        assert_eq!(c1.header("x-cache"), Some("MISS"));
-        assert_eq!(c1.text().unwrap(), "hit-1");
-        let etag = c1.header("etag").unwrap().to_owned();
+        #[cfg(feature = "cache")]
+        {
+            let c1 = client
+                .get(format!("http://127.0.0.1:{api_port}/cached"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(c1.status(), StatusCode::OK);
+            assert_eq!(c1.header("x-cache"), Some("MISS"));
+            assert_eq!(c1.text().unwrap(), "hit-1");
+            let etag = c1.header("etag").unwrap().to_owned();
 
-        let c2 = client
-            .get(format!("http://127.0.0.1:{api_port}/cached"))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(c2.status(), StatusCode::OK);
-        assert_eq!(c2.header("x-cache"), Some("HIT"));
-        assert!(c2.header("age").is_some());
-        assert_eq!(c2.text().unwrap(), "hit-1");
-        assert_eq!(hits.load(Ordering::SeqCst), 1);
+            let c2 = client
+                .get(format!("http://127.0.0.1:{api_port}/cached"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(c2.status(), StatusCode::OK);
+            assert_eq!(c2.header("x-cache"), Some("HIT"));
+            assert!(c2.header("age").is_some());
+            assert_eq!(c2.text().unwrap(), "hit-1");
+            assert_eq!(hits.load(Ordering::SeqCst), 1);
 
-        let c304 = client
-            .get(format!("http://127.0.0.1:{api_port}/cached"))
-            .set_header("If-None-Match", etag)
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(c304.status(), StatusCode::NOT_MODIFIED);
-        assert_eq!(c304.header("x-cache"), Some("HIT"));
+            let c304 = client
+                .get(format!("http://127.0.0.1:{api_port}/cached"))
+                .set_header("If-None-Match", etag)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(c304.status(), StatusCode::NOT_MODIFIED);
+            assert_eq!(c304.header("x-cache"), Some("HIT"));
 
-        let va = client
-            .get(format!("http://127.0.0.1:{api_port}/vary"))
-            .set_header("X-Tenant", "alpha")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(va.text().unwrap(), "alpha:1");
-        let vb = client
-            .get(format!("http://127.0.0.1:{api_port}/vary"))
-            .set_header("X-Tenant", "beta")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(vb.text().unwrap(), "beta:2");
+            let va = client
+                .get(format!("http://127.0.0.1:{api_port}/vary"))
+                .set_header("X-Tenant", "alpha")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(va.text().unwrap(), "alpha:1");
+            let vb = client
+                .get(format!("http://127.0.0.1:{api_port}/vary"))
+                .set_header("X-Tenant", "beta")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(vb.text().unwrap(), "beta:2");
 
-        // `no-store` bypasses cache every time.
-        let ns1 = client
-            .get(format!("http://127.0.0.1:{api_port}/nostore"))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(ns1.header("x-cache"), Some("BYPASS"));
-        let ns2 = client
-            .get(format!("http://127.0.0.1:{api_port}/nostore"))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(ns2.header("x-cache"), Some("BYPASS"));
-        assert_eq!(ns2.text().unwrap(), "priv-2");
+            // `no-store` bypasses cache every time.
+            let ns1 = client
+                .get(format!("http://127.0.0.1:{api_port}/nostore"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(ns1.header("x-cache"), Some("BYPASS"));
+            let ns2 = client
+                .get(format!("http://127.0.0.1:{api_port}/nostore"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(ns2.header("x-cache"), Some("BYPASS"));
+            assert_eq!(ns2.text().unwrap(), "priv-2");
+        }
+        #[cfg(not(feature = "cache"))]
+        let _ = &hits;
     });
 
     auth_srv.shutdown();
@@ -887,125 +910,131 @@ fn phase10_4_acme_v2_histograms_otlp_proxy_lb_and_grpc() {
     // ------------------------------------------------------------------
     // 1. Full mock ACME v2 CA + HTTP-01 verification + CSR signing + live reload_tls!
     // ------------------------------------------------------------------
-    let challenge_store = AcmeChallengeStore::new();
-    let mut http01_app = App::with_config(cfg_with_workers(1));
-    http01_app.use_middleware(challenge_store.middleware());
-    http01_app.get("/health", |_| Response::ok().text("ok")).unwrap();
-    let http01_srv = http01_app.start_background().unwrap();
-    let http01_port = http01_srv.addr().port();
+    #[cfg(not(feature = "acme"))]
+    let _ = (&ca_cert, &ca_key, &init_cert, &init_key);
+    #[cfg(feature = "acme")]
+    {
+        let challenge_store = AcmeChallengeStore::new();
+        let mut http01_app = App::with_config(cfg_with_workers(1));
+        http01_app.use_middleware(challenge_store.middleware());
+        http01_app
+            .get("/health", |_| Response::ok().text("ok"))
+            .unwrap();
+        let http01_srv = http01_app.start_background().unwrap();
+        let http01_port = http01_srv.addr().port();
 
-    let acme_token = "ferro-acme-token-123456";
-    let issued_cert_pem = Arc::new(Mutex::new(String::new()));
-    let acme_dir = dir.path().to_path_buf();
-    let ca_cert_c = ca_cert.clone();
-    let ca_key_c = ca_key.clone();
-    let issued_for_fin = Arc::clone(&issued_cert_pem);
-    let issued_for_dl = Arc::clone(&issued_cert_pem);
-    let authz_valid = Arc::new(AtomicUsize::new(0));
-    let authz_valid_trig = Arc::clone(&authz_valid);
-    let authz_valid_poll = Arc::clone(&authz_valid);
-    let acme_port_slot = Arc::new(AtomicUsize::new(0));
-    let ap_dir = Arc::clone(&acme_port_slot);
-    let ap_acct = Arc::clone(&acme_port_slot);
-    let ap_ord = Arc::clone(&acme_port_slot);
-    let ap_authz = Arc::clone(&acme_port_slot);
-    let ap_fin = Arc::clone(&acme_port_slot);
+        let acme_token = "ferro-acme-token-123456";
+        let issued_cert_pem = Arc::new(Mutex::new(String::new()));
+        let acme_dir = dir.path().to_path_buf();
+        let ca_cert_c = ca_cert.clone();
+        let ca_key_c = ca_key.clone();
+        let issued_for_fin = Arc::clone(&issued_cert_pem);
+        let issued_for_dl = Arc::clone(&issued_cert_pem);
+        let authz_valid = Arc::new(AtomicUsize::new(0));
+        let authz_valid_trig = Arc::clone(&authz_valid);
+        let authz_valid_poll = Arc::clone(&authz_valid);
+        let acme_port_slot = Arc::new(AtomicUsize::new(0));
+        let ap_dir = Arc::clone(&acme_port_slot);
+        let ap_acct = Arc::clone(&acme_port_slot);
+        let ap_ord = Arc::clone(&acme_port_slot);
+        let ap_authz = Arc::clone(&acme_port_slot);
+        let ap_fin = Arc::clone(&acme_port_slot);
 
-    let mut acme_srv_app = App::with_config(cfg_with_workers(1));
-    acme_srv_app
-        .get("/directory", move |_| {
-            let p = ap_dir.load(Ordering::SeqCst);
-            let doc = JsonObject::new()
-                .field("newNonce", format!("http://127.0.0.1:{p}/nonce"))
-                .field("newAccount", format!("http://127.0.0.1:{p}/new-account"))
-                .field("newOrder", format!("http://127.0.0.1:{p}/new-order"))
-                .build();
-            Response::ok().json(&doc)
-        })
-        .unwrap();
-    acme_srv_app
-        .head("/nonce", |_| {
-            Response::ok().set_header("Replay-Nonce", "nonce-0001")
-        })
-        .unwrap();
-    acme_srv_app
-        .post("/new-account", move |req| {
-            let p = ap_acct.load(Ordering::SeqCst);
-            assert_eq!(req.header("content-type"), Some("application/jose+json"));
-            let jws = req.json().unwrap();
-            assert!(jws.get("protected").is_some());
-            assert!(jws.get("signature").is_some());
-            Response::new(StatusCode::CREATED)
-                .set_header("Replay-Nonce", "nonce-0002")
-                .set_header("Location", format!("http://127.0.0.1:{p}/acct/1"))
-                .json(&JsonObject::new().field("status", "valid").build())
-        })
-        .unwrap();
-    acme_srv_app
-        .post("/new-order", move |_| {
-            let p = ap_ord.load(Ordering::SeqCst);
-            let order = JsonObject::new()
-                .field("status", "pending")
-                .field(
-                    "authorizations",
-                    vec![JsonValue::String(format!("http://127.0.0.1:{p}/authz/1"))],
-                )
-                .field("finalize", format!("http://127.0.0.1:{p}/finalize"))
-                .build();
-            Response::new(StatusCode::CREATED)
-                .set_header("Replay-Nonce", "nonce-0003")
-                .set_header("Location", format!("http://127.0.0.1:{p}/order/1"))
-                .json(&order)
-        })
-        .unwrap();
-    acme_srv_app
-        .post("/authz/1", move |_| {
-            let p = ap_authz.load(Ordering::SeqCst);
-            let status = if authz_valid_poll.load(Ordering::SeqCst) > 0 {
-                "valid"
-            } else {
-                "pending"
-            };
-            let chall = JsonObject::new()
-                .field("type", "http-01")
-                .field("status", status)
-                .field("url", format!("http://127.0.0.1:{p}/chall/1"))
-                .field("token", acme_token)
-                .build();
-            let doc = JsonObject::new()
-                .field("status", status)
-                .field("challenges", vec![chall])
-                .build();
-            Response::ok()
-                .set_header("Replay-Nonce", "nonce-0004")
-                .json(&doc)
-        })
-        .unwrap();
-    acme_srv_app
-        .post_async("/chall/1", move |_| {
-            let valid_flag = Arc::clone(&authz_valid_trig);
-            async move {
-                // Actually fetch the HTTP-01 challenge from our AcmeChallengeMiddleware!
-                let c = Client::new();
-                let resp = c
-                    .get(format!(
+        let mut acme_srv_app = App::with_config(cfg_with_workers(1));
+        acme_srv_app
+            .get("/directory", move |_| {
+                let p = ap_dir.load(Ordering::SeqCst);
+                let doc = JsonObject::new()
+                    .field("newNonce", format!("http://127.0.0.1:{p}/nonce"))
+                    .field("newAccount", format!("http://127.0.0.1:{p}/new-account"))
+                    .field("newOrder", format!("http://127.0.0.1:{p}/new-order"))
+                    .build();
+                Response::ok().json(&doc)
+            })
+            .unwrap();
+        acme_srv_app
+            .head("/nonce", |_| {
+                Response::ok().set_header("Replay-Nonce", "nonce-0001")
+            })
+            .unwrap();
+        acme_srv_app
+            .post("/new-account", move |req| {
+                let p = ap_acct.load(Ordering::SeqCst);
+                assert_eq!(req.header("content-type"), Some("application/jose+json"));
+                let jws = req.json().unwrap();
+                assert!(jws.get("protected").is_some());
+                assert!(jws.get("signature").is_some());
+                Response::new(StatusCode::CREATED)
+                    .set_header("Replay-Nonce", "nonce-0002")
+                    .set_header("Location", format!("http://127.0.0.1:{p}/acct/1"))
+                    .json(&JsonObject::new().field("status", "valid").build())
+            })
+            .unwrap();
+        acme_srv_app
+            .post("/new-order", move |_| {
+                let p = ap_ord.load(Ordering::SeqCst);
+                let order = JsonObject::new()
+                    .field("status", "pending")
+                    .field(
+                        "authorizations",
+                        vec![JsonValue::String(format!("http://127.0.0.1:{p}/authz/1"))],
+                    )
+                    .field("finalize", format!("http://127.0.0.1:{p}/finalize"))
+                    .build();
+                Response::new(StatusCode::CREATED)
+                    .set_header("Replay-Nonce", "nonce-0003")
+                    .set_header("Location", format!("http://127.0.0.1:{p}/order/1"))
+                    .json(&order)
+            })
+            .unwrap();
+        acme_srv_app
+            .post("/authz/1", move |_| {
+                let p = ap_authz.load(Ordering::SeqCst);
+                let status = if authz_valid_poll.load(Ordering::SeqCst) > 0 {
+                    "valid"
+                } else {
+                    "pending"
+                };
+                let chall = JsonObject::new()
+                    .field("type", "http-01")
+                    .field("status", status)
+                    .field("url", format!("http://127.0.0.1:{p}/chall/1"))
+                    .field("token", acme_token)
+                    .build();
+                let doc = JsonObject::new()
+                    .field("status", status)
+                    .field("challenges", vec![chall])
+                    .build();
+                Response::ok()
+                    .set_header("Replay-Nonce", "nonce-0004")
+                    .json(&doc)
+            })
+            .unwrap();
+        acme_srv_app
+            .post_async("/chall/1", move |_| {
+                let valid_flag = Arc::clone(&authz_valid_trig);
+                async move {
+                    // Actually fetch the HTTP-01 challenge from our AcmeChallengeMiddleware!
+                    let c = Client::new();
+                    let resp = c
+                        .get(format!(
                         "http://127.0.0.1:{http01_port}/.well-known/acme-challenge/{acme_token}"
                     ))
-                    .send()
-                    .await
-                    .unwrap();
-                assert_eq!(resp.status(), StatusCode::OK);
-                let ka = resp.text().unwrap();
-                assert!(ka.starts_with(&format!("{acme_token}.")));
-                assert!(ka.len() > acme_token.len() + 20);
-                valid_flag.store(1, Ordering::SeqCst);
-                Response::ok()
-                    .set_header("Replay-Nonce", "nonce-0005")
-                    .json(&JsonObject::new().field("status", "valid").build())
-            }
-        })
-        .unwrap();
-    acme_srv_app
+                        .send()
+                        .await
+                        .unwrap();
+                    assert_eq!(resp.status(), StatusCode::OK);
+                    let ka = resp.text().unwrap();
+                    assert!(ka.starts_with(&format!("{acme_token}.")));
+                    assert!(ka.len() > acme_token.len() + 20);
+                    valid_flag.store(1, Ordering::SeqCst);
+                    Response::ok()
+                        .set_header("Replay-Nonce", "nonce-0005")
+                        .json(&JsonObject::new().field("status", "valid").build())
+                }
+            })
+            .unwrap();
+        acme_srv_app
         .post("/finalize", move |req| {
             let p = ap_fin.load(Ordering::SeqCst);
             let jws = req.json().unwrap();
@@ -1062,86 +1091,99 @@ fn phase10_4_acme_v2_histograms_otlp_proxy_lb_and_grpc() {
                 .json(&doc)
         })
         .unwrap();
-    acme_srv_app
-        .post("/cert/1", move |_| {
-            let pem = issued_for_dl.lock().unwrap().clone();
-            Response::ok()
-                .set_header("Content-Type", "application/pem-certificate-chain")
-                .set_header("Replay-Nonce", "nonce-0007")
-                .bytes(pem.into_bytes())
-        })
-        .unwrap();
-    let acme_ca_srv = acme_srv_app.start_background().unwrap();
-    let acme_port = acme_ca_srv.addr().port();
-    acme_port_slot.store(acme_port as usize, Ordering::SeqCst);
-
-    // Start a live HTTPS server with `init_cert`, run ACME to provision a fresh cert, and hot-reload!
-    let mut tls_app = App::with_config(cfg_with_workers(1));
-    tls_app.with_tls(TlsConfig::new(&init_cert, &init_key));
-    tls_app.get("/acme-ok", |_| Response::ok().text("reloaded")).unwrap();
-    let tls_srv = tls_app.start_background().unwrap();
-    let tls_port = tls_srv.addr().port();
-
-    let out_cert = dir.path().join("provisioned.crt");
-    let out_key = dir.path().join("provisioned.key");
-    let acme = AcmeClient::new(
-        AcmeConfig::new(
-            format!("http://127.0.0.1:{acme_port}/directory"),
-            vec!["localhost".to_owned()],
-            &out_cert,
-            &out_key,
-        )
-        .contact_email("ops@example.com"),
-        challenge_store,
-    );
-
-    block_on(async {
-        let (cert_pem, key_pem) = acme.obtain_certificate().await.unwrap();
-        assert!(cert_pem.contains("BEGIN CERTIFICATE"));
-        assert!(key_pem.contains("BEGIN PRIVATE KEY"));
-        assert!(out_cert.exists() && out_key.exists());
-
-        tls_srv
-            .reload_tls(&TlsConfig::new(&out_cert, &out_key))
+        acme_srv_app
+            .post("/cert/1", move |_| {
+                let pem = issued_for_dl.lock().unwrap().clone();
+                Response::ok()
+                    .set_header("Content-Type", "application/pem-certificate-chain")
+                    .set_header("Replay-Nonce", "nonce-0007")
+                    .bytes(pem.into_bytes())
+            })
             .unwrap();
-        let c = Client::with_config(ClientConfig {
-            ca_pem: Some(ca_cert.clone()),
-            ..ClientConfig::default()
+        let acme_ca_srv = acme_srv_app.start_background().unwrap();
+        let acme_port = acme_ca_srv.addr().port();
+        acme_port_slot.store(acme_port as usize, Ordering::SeqCst);
+
+        // Start a live HTTPS server with `init_cert`, run ACME to provision a fresh cert, and hot-reload!
+        let mut tls_app = App::with_config(cfg_with_workers(1));
+        tls_app.with_tls(TlsConfig::new(&init_cert, &init_key));
+        tls_app
+            .get("/acme-ok", |_| Response::ok().text("reloaded"))
+            .unwrap();
+        let tls_srv = tls_app.start_background().unwrap();
+        let tls_port = tls_srv.addr().port();
+
+        let out_cert = dir.path().join("provisioned.crt");
+        let out_key = dir.path().join("provisioned.key");
+        let acme = AcmeClient::new(
+            AcmeConfig::new(
+                format!("http://127.0.0.1:{acme_port}/directory"),
+                vec!["localhost".to_owned()],
+                &out_cert,
+                &out_key,
+            )
+            .contact_email("ops@example.com"),
+            challenge_store,
+        );
+
+        block_on(async {
+            let (cert_pem, key_pem) = acme.obtain_certificate().await.unwrap();
+            assert!(cert_pem.contains("BEGIN CERTIFICATE"));
+            assert!(key_pem.contains("BEGIN PRIVATE KEY"));
+            assert!(out_cert.exists() && out_key.exists());
+
+            tls_srv
+                .reload_tls(&TlsConfig::new(&out_cert, &out_key))
+                .unwrap();
+            let c = Client::with_config(ClientConfig {
+                ca_pem: Some(ca_cert.clone()),
+                ..ClientConfig::default()
+            });
+            let r = c
+                .get(format!("https://localhost:{tls_port}/acme-ok"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status(), StatusCode::OK);
+            assert_eq!(r.text().unwrap(), "reloaded");
         });
-        let r = c
-            .get(format!("https://localhost:{tls_port}/acme-ok"))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(r.status(), StatusCode::OK);
-        assert_eq!(r.text().unwrap(), "reloaded");
-    });
-    tls_srv.shutdown();
-    acme_ca_srv.shutdown();
-    http01_srv.shutdown();
+        tls_srv.shutdown();
+        acme_ca_srv.shutdown();
+        http01_srv.shutdown();
+    }
 
     // ------------------------------------------------------------------
     // 2. Prometheus 12-bucket Histograms + OTLP/HTTP Trace Export!
     // ------------------------------------------------------------------
+    #[cfg(feature = "otlp")]
     let captured_otlp: Arc<Mutex<Vec<JsonValue>>> = Arc::new(Mutex::new(Vec::new()));
-    let cap_c = Arc::clone(&captured_otlp);
-    let mut otlp_srv_app = App::with_config(cfg_with_workers(1));
-    otlp_srv_app
-        .post("/v1/traces", move |req| {
-            let doc = req.json().unwrap();
-            cap_c.lock().unwrap().push(doc);
-            Response::ok().text("ok")
-        })
-        .unwrap();
-    let otlp_srv = otlp_srv_app.start_background().unwrap();
-    let otlp_url = format!("http://127.0.0.1:{}/v1/traces", otlp_srv.addr().port());
+    #[cfg(feature = "otlp")]
+    let (otlp_srv, exporter) = {
+        let cap_c = Arc::clone(&captured_otlp);
+        let mut otlp_srv_app = App::with_config(cfg_with_workers(1));
+        otlp_srv_app
+            .post("/v1/traces", move |req| {
+                let doc = req.json().unwrap();
+                cap_c.lock().unwrap().push(doc);
+                Response::ok().text("ok")
+            })
+            .unwrap();
+        let otlp_srv = otlp_srv_app.start_background().unwrap();
+        let otlp_url = format!("http://127.0.0.1:{}/v1/traces", otlp_srv.addr().port());
+        let exporter = OtlpExporter::new(otlp_url, "ferro-p10-svc");
+        (otlp_srv, exporter)
+    };
 
     let metrics = Metrics::new();
-    let exporter = OtlpExporter::new(otlp_url, "ferro-p10-svc");
     let mut obs_app = App::with_config(cfg_with_workers(1));
     obs_app.use_middleware(metrics.clone());
+    #[cfg(feature = "otlp")]
     obs_app.use_middleware(TraceContext::new().with_otlp_exporter(exporter.clone()));
-    obs_app.get("/work", |_| Response::ok().text("done")).unwrap();
+    #[cfg(not(feature = "otlp"))]
+    obs_app.use_middleware(TraceContext::new());
+    obs_app
+        .get("/work", |_| Response::ok().text("done"))
+        .unwrap();
     obs_app
         .route_handler(ferro_http::Method::Get, "/metrics", metrics.handler())
         .unwrap();
@@ -1173,32 +1215,32 @@ fn phase10_4_acme_v2_histograms_otlp_proxy_lb_and_grpc() {
         assert_eq!(snap.latency_buckets.len(), 13);
         assert!(snap.estimate_quantile_us(0.99) > 0);
 
-        let _ = exporter.flush().await.unwrap();
-        let batches = captured_otlp.lock().unwrap();
-        assert!(!batches.is_empty());
-        let first_span = &batches[0]
-            .get("resourceSpans")
-            .unwrap()
-            .as_array()
-            .unwrap()[0]
-            .get("scopeSpans")
-            .unwrap()
-            .as_array()
-            .unwrap()[0]
-            .get("spans")
-            .unwrap()
-            .as_array()
-            .unwrap()[0];
-        assert_eq!(
-            first_span.get("traceId").and_then(JsonValue::as_str),
-            Some("4bf92f3577b34da6a3ce929d0e0e4736")
-        );
-        assert_eq!(
-            first_span.get("parentSpanId").and_then(JsonValue::as_str),
-            Some("00f067aa0ba902b7")
-        );
+        #[cfg(feature = "otlp")]
+        {
+            let _ = exporter.flush().await.unwrap();
+            let batches = captured_otlp.lock().unwrap();
+            assert!(!batches.is_empty());
+            let first_span = &batches[0].get("resourceSpans").unwrap().as_array().unwrap()[0]
+                .get("scopeSpans")
+                .unwrap()
+                .as_array()
+                .unwrap()[0]
+                .get("spans")
+                .unwrap()
+                .as_array()
+                .unwrap()[0];
+            assert_eq!(
+                first_span.get("traceId").and_then(JsonValue::as_str),
+                Some("4bf92f3577b34da6a3ce929d0e0e4736")
+            );
+            assert_eq!(
+                first_span.get("parentSpanId").and_then(JsonValue::as_str),
+                Some("00f067aa0ba902b7")
+            );
+        }
     });
     obs_srv.shutdown();
+    #[cfg(feature = "otlp")]
     otlp_srv.shutdown();
 
     // ------------------------------------------------------------------

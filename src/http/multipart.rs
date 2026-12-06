@@ -79,9 +79,7 @@ pub fn extract_boundary(content_type: &str) -> Result<String, MultipartError> {
         // RFC 2046 §5.1.1: boundary is 1..=70 characters, no CR/LF/NUL.
         if boundary.is_empty()
             || boundary.len() > 70
-            || boundary
-                .bytes()
-                .any(|b| b == b'\r' || b == b'\n' || b == 0)
+            || boundary.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0)
         {
             return Err(MultipartError::InvalidBoundary);
         }
@@ -131,9 +129,8 @@ pub fn parse_multipart(
         let (headers, name, filename, part_ct) = parse_part_headers(header_bytes)?;
 
         // Find the next `\r\n--<boundary>` or `\n--<boundary>`.
-        let (data_end, next_pos) =
-            find_next_boundary(body, data_start, &dash_boundary)
-                .ok_or(MultipartError::MalformedPart)?;
+        let (data_end, next_pos) = find_next_boundary(body, data_start, &dash_boundary)
+            .ok_or(MultipartError::MalformedPart)?;
 
         fields.push(MultipartField {
             name,
@@ -307,7 +304,10 @@ fn parse_content_disposition(cd: &str) -> Result<(String, Option<String>), Multi
                     closed = true;
                     break;
                 } else {
-                    let ch = cd[i..].chars().next().ok_or(MultipartError::MalformedPart)?;
+                    let ch = cd[i..]
+                        .chars()
+                        .next()
+                        .ok_or(MultipartError::MalformedPart)?;
                     decoded.push(ch);
                     i += ch.len_utf8();
                 }
@@ -713,8 +713,8 @@ impl MultipartBodySink {
         let ct = req
             .header("content-type")
             .ok_or_else(|| Response::bad_request("missing Content-Type header"))?;
-        let parser = StreamingMultipartParser::new(ct)
-            .map_err(|e| Response::bad_request(e.to_string()))?;
+        let parser =
+            StreamingMultipartParser::new(ct).map_err(|e| Response::bad_request(e.to_string()))?;
         Ok(Self { parser, sink })
     }
 

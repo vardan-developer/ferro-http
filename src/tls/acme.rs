@@ -223,7 +223,9 @@ pub fn build_ec_p256_csr_der(
     let ext_san = der_seq(&[OID_SAN, &san_octet]);
     let exts_seq = der_seq(&[&ext_san]);
     let exts_set = der_tlv(0x31, &exts_seq);
-    const OID_EXT_REQ: &[u8] = &[0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x09, 0x0E];
+    const OID_EXT_REQ: &[u8] = &[
+        0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x09, 0x0E,
+    ];
     let attr_seq = der_seq(&[OID_EXT_REQ, &exts_set]);
     // attributes [0] IMPLICIT Attributes (tag 0xA0)
     let attrs = der_tlv(0xA0, &attr_seq);
@@ -320,9 +322,7 @@ impl AcmeClient {
         let acct_kp = self.load_or_create_account_key()?;
         let x_b64 = base64url_encode(&acct_kp.x);
         let y_b64 = base64url_encode(&acct_kp.y);
-        let jwk_canonical = format!(
-            r#"{{"crv":"P-256","kty":"EC","x":"{x_b64}","y":"{y_b64}"}}"#
-        );
+        let jwk_canonical = format!(r#"{{"crv":"P-256","kty":"EC","x":"{x_b64}","y":"{y_b64}"}}"#);
         let thumbprint = base64url_encode(&sha256(jwk_canonical.as_bytes()));
         let jwk_value = JsonObject::new()
             .field("kty", "EC")
@@ -332,11 +332,7 @@ impl AcmeClient {
             .build();
 
         // 2. Discover ACME v2 directory endpoints.
-        let dir_resp = self
-            .client
-            .get(&self.config.directory_url)
-            .send()
-            .await?;
+        let dir_resp = self.client.get(&self.config.directory_url).send().await?;
         if dir_resp.status() != StatusCode::OK {
             return Err(Error::Tls(format!(
                 "ACME directory failed with HTTP {}",
@@ -839,14 +835,15 @@ fn decode_first_pem_cert(pem: &str) -> Result<Vec<u8>> {
     if b64.is_empty() {
         return Err(Error::Tls("empty PEM certificate block".into()));
     }
-    base64_decode(&b64, false)
-        .ok_or_else(|| Error::Tls("invalid base64 in PEM certificate".into()))
+    base64_decode(&b64, false).ok_or_else(|| Error::Tls("invalid base64 in PEM certificate".into()))
 }
 
 fn parse_x509_der_not_after_unix(der: &[u8]) -> Result<u64> {
     let (cert_tag, cert_body, _) = der_read_tlv(der)?;
     if cert_tag != 0x30 {
-        return Err(Error::Tls("X.509 Certificate must be a DER SEQUENCE".into()));
+        return Err(Error::Tls(
+            "X.509 Certificate must be a DER SEQUENCE".into(),
+        ));
     }
     let (tbs_tag, tbs_body, _) = der_read_tlv(cert_body)?;
     if tbs_tag != 0x30 {
@@ -886,7 +883,9 @@ fn parse_x509_der_not_after_unix(der: &[u8]) -> Result<u64> {
     }
     let (nb_tag, _, after_nb) = der_read_tlv(val_body)?;
     if !matches!(nb_tag, 0x17 | 0x18) {
-        return Err(Error::Tls("X.509 notBefore must be UTCTime/GeneralizedTime".into()));
+        return Err(Error::Tls(
+            "X.509 notBefore must be UTCTime/GeneralizedTime".into(),
+        ));
     }
     let (na_tag, na_bytes, _) = der_read_tlv(after_nb)?;
     parse_asn1_time_unix(na_tag, na_bytes)
@@ -977,7 +976,9 @@ fn parse_asn1_time_unix(tag: u8, bytes: &[u8]) -> Result<u64> {
         || minute > 59
         || second > 60
     {
-        return Err(Error::Tls("out-of-range calendar fields in X.509 time".into()));
+        return Err(Error::Tls(
+            "out-of-range calendar fields in X.509 time".into(),
+        ));
     }
 
     let days = days_from_civil(year, month, day);
@@ -1030,10 +1031,7 @@ fn atomic_write(path: &Path, bytes: &[u8], secret: bool) -> Result<()> {
     }
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let pid = std::process::id();
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("acme");
+    let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("acme");
     let tmp = path.with_file_name(format!(".{file_name}.tmp.{pid}.{seq}"));
 
     let mut opts = fs::OpenOptions::new();

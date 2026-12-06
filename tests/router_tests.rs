@@ -1,7 +1,7 @@
+use ferro_http::__internal::protocol::http1::Http1Codec;
+use ferro_http::__internal::protocol::{BodyDecode, Framing, HeadDecode, ProtocolCodec};
 use ferro_http::config::Limits;
 use ferro_http::http::{HeaderMap, Method, Request, Response, StatusCode, Uri, Version};
-use ferro_http::protocol::http1::Http1Codec;
-use ferro_http::protocol::{BodyDecode, Framing, HeadDecode, ProtocolCodec};
 use ferro_http::{Cors, Next, PanicRecovery, Router};
 
 fn make_req(method: Method, target: &str) -> Request {
@@ -17,8 +17,10 @@ fn make_req(method: Method, target: &str) -> Request {
 fn radix_static_param_wildcard_priority_and_backtracking() {
     let mut r = Router::new();
     r.get("/", |_| Response::ok().text("root")).unwrap();
-    r.get("/users/me", |_| Response::ok().text("static-me")).unwrap();
-    r.get("/users/metrics", |_| Response::ok().text("static-metrics")).unwrap();
+    r.get("/users/me", |_| Response::ok().text("static-me"))
+        .unwrap();
+    r.get("/users/metrics", |_| Response::ok().text("static-metrics"))
+        .unwrap();
     r.get("/users/:id", |req| {
         Response::ok().text(format!("user:{}", req.param("id").unwrap()))
     })
@@ -42,8 +44,14 @@ fn radix_static_param_wildcard_priority_and_backtracking() {
         _ => String::new(),
     };
 
-    assert_eq!(body_of(r.handle_in_memory(make_req(Method::Get, "/"))), "root");
-    assert_eq!(body_of(r.handle_in_memory(make_req(Method::Get, "/users/me"))), "static-me");
+    assert_eq!(
+        body_of(r.handle_in_memory(make_req(Method::Get, "/"))),
+        "root"
+    );
+    assert_eq!(
+        body_of(r.handle_in_memory(make_req(Method::Get, "/users/me"))),
+        "static-me"
+    );
     assert_eq!(
         body_of(r.handle_in_memory(make_req(Method::Get, "/users/metrics"))),
         "static-metrics"
@@ -76,15 +84,22 @@ fn radix_detects_conflicts() {
 fn methods_nest_middleware_and_recovery() {
     let mut sub = Router::new();
     sub.post("/echo", |req| {
-        let trace = req.extensions().get::<String>().cloned().unwrap_or_default();
+        let trace = req
+            .extensions()
+            .get::<String>()
+            .cloned()
+            .unwrap_or_default();
         Response::created()
             .header("X-Trace", trace)
             .text(String::from_utf8_lossy(req.body_bytes()).into_owned())
     })
     .unwrap();
-    sub.get("/panic", |_req| -> Response { panic!("boom") }).unwrap();
-    sub.route(Method::Custom("PURGE".into()), "/cache", |_| Response::no_content())
+    sub.get("/panic", |_req| -> Response { panic!("boom") })
         .unwrap();
+    sub.route(Method::Custom("PURGE".into()), "/cache", |_| {
+        Response::no_content()
+    })
+    .unwrap();
 
     let mut r = Router::new();
     r.use_middleware(PanicRecovery);
@@ -174,7 +189,12 @@ fn cookies_forwarded_ip_and_accept_encoding_qvalues() {
     headers.append("Forwarded", "for=\"[2001:db8::1]:4711\";proto=https");
     headers.append("X-Forwarded-For", "198.51.100.5, 10.0.0.1");
 
-    let mut req = Request::new(Method::Get, Uri::parse("/").unwrap(), Version::Http11, headers);
+    let mut req = Request::new(
+        Method::Get,
+        Uri::parse("/").unwrap(),
+        Version::Http11,
+        headers,
+    );
     req.set_remote_addr(Some(SocketAddr::new(
         IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)),
         5555,
@@ -220,11 +240,11 @@ fn cookies_forwarded_ip_and_accept_encoding_qvalues() {
 
 #[test]
 fn websocket_rfc6455_sha1_handshake_and_frame_codec() {
-    use ferro_http::protocol::ws::frame::{
+    use ferro_http::__internal::protocol::ws::frame::{
         apply_mask_in_place, encode_frame, WsDecodeResult, WsDecoder, WsEvent, OP_CONT, OP_PING,
         OP_TEXT,
     };
-    use ferro_http::protocol::ws::handshake::{
+    use ferro_http::__internal::protocol::ws::handshake::{
         compute_accept_key, is_valid_websocket_key, sha1, validate_upgrade,
     };
     use ferro_http::tls::encode_alpn_wire;
@@ -258,7 +278,12 @@ fn websocket_rfc6455_sha1_handshake_and_frame_codec() {
     headers.append("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==");
     headers.append("Sec-WebSocket-Version", "13");
     headers.append("Sec-WebSocket-Protocol", "chat, superchat");
-    let req = Request::new(Method::Get, Uri::parse("/ws").unwrap(), Version::Http11, headers);
+    let req = Request::new(
+        Method::Get,
+        Uri::parse("/ws").unwrap(),
+        Version::Http11,
+        headers,
+    );
     let info = validate_upgrade(&req).ok().expect("valid RFC 6455 upgrade");
     assert_eq!(info.accept_key, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
     assert_eq!(info.protocols, vec!["chat", "superchat"]);
@@ -278,7 +303,12 @@ fn websocket_rfc6455_sha1_handshake_and_frame_codec() {
     let mut wire = Vec::new();
     wire.extend_from_slice(&make_client_frame(false, OP_TEXT, b"Hel", [1, 2, 3, 4]));
     wire.extend_from_slice(&make_client_frame(true, OP_PING, b"hb", [5, 6, 7, 8]));
-    wire.extend_from_slice(&make_client_frame(true, OP_CONT, "lo 🌍".as_bytes(), [9, 10, 11, 12]));
+    wire.extend_from_slice(&make_client_frame(
+        true,
+        OP_CONT,
+        "lo 🌍".as_bytes(),
+        [9, 10, 11, 12],
+    ));
 
     let mut dec = WsDecoder::new(1024);
     let mut pos = 0;
@@ -318,7 +348,9 @@ fn websocket_rfc6455_sha1_handshake_and_frame_codec() {
 
 #[test]
 fn hpack_rfc7541_vectors_and_huffman_strictness() {
-    use ferro_http::protocol::h2::hpack::{huffman, HpackDecoder, HpackEncoder, HpackError};
+    use ferro_http::__internal::protocol::h2::hpack::{
+        huffman, HpackDecoder, HpackEncoder, HpackError,
+    };
 
     // Every byte 0x00..=0xFF round-trips through canonical Huffman codec.
     let all_bytes: Vec<u8> = (0u8..=255).collect();
@@ -359,7 +391,10 @@ fn hpack_rfc7541_vectors_and_huffman_strictness() {
         0x82, 0x86, 0x84, 0xbe, 0x58, 0x86, 0xa8, 0xeb, 0x10, 0x64, 0x9c, 0xbf,
     ];
     let hdrs2 = dec.decode(c42, 16_384, 100).unwrap();
-    assert_eq!(hdrs2[3], (b":authority".to_vec(), b"www.example.com".to_vec()));
+    assert_eq!(
+        hdrs2[3],
+        (b":authority".to_vec(), b"www.example.com".to_vec())
+    );
     assert_eq!(hdrs2[4], (b"cache-control".to_vec(), b"no-cache".to_vec()));
 
     // Dynamic table size update after a header field MUST be rejected (RFC 7541 §4.2).
@@ -418,7 +453,11 @@ fn async_handlers_middlewares_channels_and_sse_encoding() {
 
     r.get_async("/work/:id", |req| async move {
         let id = req.param("id").unwrap().to_owned();
-        let tag = req.extensions().get::<String>().cloned().unwrap_or_default();
+        let tag = req
+            .extensions()
+            .get::<String>()
+            .cloned()
+            .unwrap_or_default();
         let (tx, rx) = async_channel::<String>(2);
         let prod = spawn_blocking(move || {
             let _ = tx.try_send(format!("job-{id}"));
@@ -431,7 +470,7 @@ fn async_handlers_middlewares_channels_and_sse_encoding() {
     })
     .unwrap();
 
-    r.get_async("/async-panic", |_req| async move {
+    r.get_async::<_, _, Response>("/async-panic", |_req| async move {
         yield_now().await;
         panic!("boom after await");
     })
@@ -544,5 +583,8 @@ fn json_rfc8259_form_and_multipart_parsers() {
         parts[1].content_type.as_deref(),
         Some("application/octet-stream")
     );
-    assert_eq!(parts[1].data, &[0x00, 0x01, 0xFE, 0xFF, b'\r', b'\n', b'-', b'-']);
+    assert_eq!(
+        parts[1].data,
+        &[0x00, 0x01, 0xFE, 0xFF, b'\r', b'\n', b'-', b'-']
+    );
 }

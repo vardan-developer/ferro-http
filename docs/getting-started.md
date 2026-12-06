@@ -1,178 +1,301 @@
 # Getting Started
 
-## Requirements
+This chapter walks from an empty directory to a running server, then builds a small JSON CRUD API step by step.
 
-- **Rust 1.82+** (2021 edition)
-- **OS:** Linux (6.0+ recommended for `io_uring` + kTLS; older Linux automatically falls back to edge-triggered `epoll`) or macOS (`kqueue` + Darwin `sendfile(2)`).
-- **Optional runtime system libraries** (loaded lazily via `dlopen` only when those features are enabled — **zero Cargo crate dependencies**):
-  - OpenSSL 3 (`libssl.so.3` / `libssl.3.dylib`) for TLS 1.2/1.3, mTLS, OCSP, ACME, JWT RS256/ES256
-  - OpenSSL 3.5+ for native HTTP/3 (QUIC)
-  - `libz`, `libzstd`, `libbrotlienc` / `libbrotlidec` for HTTP compression & WebSocket `permessage-deflate`
+## Prerequisites
 
-## Installation
+- Rust `1.82` or newer (`rustc --version`)
+- Linux or macOS
+- Plain HTTP needs no extra system libraries. For TLS later, install OpenSSL 3 (`libssl3` on Debian/Ubuntu, `openssl-libs` on Fedora, `brew install openssl@3` on macOS).
 
-Add `ferro-http` to your `Cargo.toml`:
+## Create a Project
+
+```bash
+cargo new my-api
+cd my-api
+cargo add ferro-http
+```
+
+Or add the dependency manually in `Cargo.toml`:
 
 ```toml
 [dependencies]
-ferro-http = { git = "https://github.com/vardan-developer/ferro-http" }
+ferro-http = "0.1"
 ```
 
 ## Your First Server
 
-```rust
-use std::net::{Ipv4Addr, SocketAddrV4};
-use ferro_http::{App, Cors, PanicRecovery, Response};
+Replace `src/main.rs` with:
 
-fn main() -> ferro_http::Result<()> {
+```rust,no_run
+use ferro_http::prelude::*;
+
+ferro_json! {
+    struct UserReply {
+        id: String,
+    }
+}
+
+fn main() -> Result<()> {
     let mut app = App::new();
-    app.use_middleware(PanicRecovery);
-    app.use_middleware(Cors::permissive());
 
-    app.get("/health", |_| Response::ok().text("ok"))?;
-
+    app.get("/health", |_| "ok\n")?;
     app.get("/users/:id", |req| {
-        let id = req.param("id").unwrap_or("unknown");
-        Response::ok().json_raw(format!(r#"{{"id":"{id}"}}"#))
+        let id = req.param("id").unwrap_or("unknown").to_owned();
+        Response::ok().json_typed(&UserReply { id })
     })?;
 
-    app.listen(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 8080))
+    eprintln!("Listening on http://127.0.0.1:8080");
+    app.listen(([127, 0, 0, 1], 8080))
 }
 ```
 
-## Routing
+Run it:
 
-`ferro-http` uses a compressed radix-tree router supporting static paths, named parameters (`:param`), catch-all wildcards (`*path`), automatic `HEAD` → `GET` fallback, automatic `OPTIONS`, and RFC `405 Method Not Allowed` with `Allow` headers.
-
-```rust
-// Path params & wildcards
-app.get("/orgs/:org/repos/:repo", |req| {
-    let org = req.param("org").unwrap_or("");
-    let repo = req.param("repo").unwrap_or("");
-    Response::ok().text(format!("{org}/{repo}"))
-})?;
-app.get("/files/*rest", |req| {
-    let path = req.param("rest").unwrap_or("");
-    Response::ok().text(path.to_owned())
-})?;
-
-// HTTP methods
-app.post("/items", |req| Response::created().bytes(req.body_bytes().to_vec()))?;
-app.put("/items/:id", |_| Response::ok())?;
-app.patch("/items/:id", |_| Response::ok())?;
-app.delete("/items/:id", |_| Response::no_content())?;
-
-// Scoped route groups with isolated middleware
-app.scope("/api/v1", |g| {
-    g.use_middleware(ferro_http::BearerAuth::static_token("secret"));
-    g.get("/me", |_| Response::ok().text("authenticated"))?;
-    Ok(())
-})?;
+```bash
+cargo run
 ```
 
-## Handler Models
+In a second terminal, test both routes with `curl`:
 
-Choose the handler model that fits each route:
-
-| Method | Best For | Execution |
-|---|---|---|
-| `app.get` / `post` / `put` / ... | Fast in-memory / cache / JSON handlers | Runs directly on the I/O reactor (zero task overhead) |
-| `app.get_async` / `post_async` / ... | Async I/O, timers (`sleep`), outbound `fetch()`, DB drivers | Runs on per-worker local `Future` executor (thousands concurrent per worker) |
-| `app.get_blocking` / `post_blocking` / ... | Heavy CPU work, synchronous libraries, blocking disk I/O | Offloaded to dedicated bounded `OffloadPool` without stalling the reactor |
-| `app.post_stream` / `put_stream` / ... | Large uploads (GBs) with O(1) RAM | Incremental `BodySink::on_chunk` streaming without buffering the body |
-
-```rust
-use std::time::Duration;
-use ferro_http::{sleep, spawn_blocking, Response};
-
-// Non-blocking async handler
-app.get_async("/delay/:ms", |req| async move {
-    let ms = req.param("ms").and_then(|s| s.parse().ok()).unwrap_or(50);
-    sleep(Duration::from_millis(ms)).await;
-    Response::ok().text("done")
-})?;
-
-// Offload CPU work inside an async handler
-app.post_async("/hash", |mut req| async move {
-    let bytes = req.take_body();
-    let len = spawn_blocking(move || bytes.len()).await.unwrap_or(0);
-    Response::ok().text(format!("{len}"))
-})?;
+```bash
+curl -i http://127.0.0.1:8080/health
 ```
 
-## Reading Requests
+```text
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 3
 
-```rust
-app.get("/inspect", |req| {
-    let page = req.query_param("page").unwrap_or("1");
-    let ua = req.header("user-agent").unwrap_or("");
-    let session = req.cookie("session").unwrap_or("");
-    let client_ip = req.remote_addr().map(|a| a.to_string()).unwrap_or_default();
-    Response::ok().text(format!("page={page} ua={ua} session={session} ip={client_ip}"))
-})?;
+ok
 ```
 
-## Typed Zero-Dependency JSON (`ferro_json!`)
+```bash
+curl -i http://127.0.0.1:8080/users/ada%20lovelace
+```
 
-No `serde` or `serde_json` required. Use the declarative `ferro_json!` macro to auto-generate zero-DOM `FromJson` / `ToJson` implementations (including `Option<T>`, `Vec<T>`, nested structs, and numbers):
+```text
+HTTP/1.1 200 OK
+content-type: application/json
+content-length: 21
 
-```rust
-use ferro_http::{ferro_json, Response, StatusCode};
+{"id":"ada lovelace"}
+```
+
+Notice two details:
+
+1. Returning `"ok\n"` works because `&'static str` implements `IntoResponse` and produces a `200 OK` plain-text response.
+2. `req.param("id")` decodes `%20` into a space, and `json_typed` escapes quotes and control characters safely — never build JSON by interpolating URL parameters into `format!`.
+
+### Fast Development Rebuilds
+
+The first `cargo build` compiles `ferro-http` once into `target/` (typically 4–5 seconds in debug mode). After that, Cargo caches `ferro-http` as a compiled dependency, so editing `src/main.rs` only recompiles your crate (~1 second). Pair it with `cargo-watch` for automatic restarts:
+
+```bash
+cargo install cargo-watch
+cargo watch -x run
+```
+
+## Building a CRUD Todo API
+
+Now let us build a realistic in-memory Todo API combining:
+
+- Typed JSON request and response structs (`ferro_json!`)
+- Shared application state (`app.provide` and `req.require_service`)
+- Handlers returning `Result<Response, Response>` so `?` handles errors cleanly
+- A custom timing middleware and a JSON `404` fallback
+
+```rust,no_run
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::RwLock;
+use std::time::Instant;
+
+use ferro_http::prelude::*;
 
 ferro_json! {
-    struct CreateUser {
-        name: String,
-        age: u32,
-        bio: Option<String>,
+    #[derive(Clone)]
+    struct Todo {
+        id: u64,
+        title: String,
+        done: bool,
     }
 }
 
 ferro_json! {
-    struct UserOut {
-        ok: bool,
-        name: String,
-        age: u32,
+    struct CreateTodo {
+        title: String,
     }
 }
 
-app.post("/users", |req| {
-    let input: CreateUser = match req.json_as() {
-        Ok(v) => v,
-        Err(e) => return Response::bad_request(format!("bad json: {e}")),
-    };
-    Response::new(StatusCode::CREATED).json_typed(&UserOut {
-        ok: true,
-        name: input.name,
-        age: input.age,
-    })
-})?;
+ferro_json! {
+    struct UpdateTodo {
+        title: Option<String>,
+        done: Option<bool>,
+    }
+}
+
+ferro_json! {
+    struct ErrorBody {
+        error: String,
+    }
+}
+
+struct TodoStore {
+    next_id: AtomicU64,
+    items: RwLock<BTreeMap<u64, Todo>>,
+}
+
+impl TodoStore {
+    fn new() -> Self {
+        Self {
+            next_id: AtomicU64::new(1),
+            items: RwLock::new(BTreeMap::new()),
+        }
+    }
+
+    fn list(&self) -> Vec<Todo> {
+        self.items
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .cloned()
+            .collect()
+    }
+
+    fn create(&self, title: String) -> Todo {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let todo = Todo { id, title, done: false };
+        self.items
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id, todo.clone());
+        todo
+    }
+
+    fn get(&self, id: u64) -> Option<Todo> {
+        self.items.read().unwrap_or_else(|e| e.into_inner()).get(&id).cloned()
+    }
+
+    fn update(&self, id: u64, patch: UpdateTodo) -> Option<Todo> {
+        let mut guard = self.items.write().unwrap_or_else(|e| e.into_inner());
+        let todo = guard.get_mut(&id)?;
+        if let Some(title) = patch.title {
+            todo.title = title;
+        }
+        if let Some(done) = patch.done {
+            todo.done = done;
+        }
+        Some(todo.clone())
+    }
+
+    fn delete(&self, id: u64) -> bool {
+        self.items
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&id)
+            .is_some()
+    }
+}
+
+fn json_error(status: StatusCode, msg: impl Into<String>) -> Response {
+    Response::new(status).json_typed(&ErrorBody { error: msg.into() })
+}
+
+fn parse_id(req: &Request) -> std::result::Result<u64, Response> {
+    req.param("id")
+        .and_then(|s| s.parse::<u64>().ok())
+        .ok_or_else(|| json_error(StatusCode::BAD_REQUEST, "id must be a positive integer"))
+}
+
+fn main() -> Result<()> {
+    let mut app = App::new();
+    app.provide(TodoStore::new());
+
+    app.use_middleware(|req: Request, next: Next<'_>| {
+        let method = req.method().as_str().to_owned();
+        let path = req.path().to_owned();
+        let start = Instant::now();
+        let resp = next.run(req);
+        eprintln!(
+            "{method} {path} -> {} ({:.2} ms)",
+            resp.status_code().as_u16(),
+            start.elapsed().as_secs_f64() * 1000.0
+        );
+        resp
+    });
+
+    app.get("/todos", |req| -> std::result::Result<Response, Response> {
+        let store = req.require_service::<TodoStore>()?;
+        Ok(Response::ok().json_typed(&store.list()))
+    })?;
+
+    app.post("/todos", |req| -> std::result::Result<Response, Response> {
+        let store = req.require_service::<TodoStore>()?;
+        let input: CreateTodo = req
+            .json_as()
+            .map_err(|e| json_error(StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")))?;
+        let title = input.title.trim().to_owned();
+        if title.is_empty() {
+            return Err(json_error(StatusCode::BAD_REQUEST, "title must not be empty"));
+        }
+        Ok(Response::created().json_typed(&store.create(title)))
+    })?;
+
+    app.get("/todos/:id", |req| -> std::result::Result<Response, Response> {
+        let store = req.require_service::<TodoStore>()?;
+        let id = parse_id(&req)?;
+        let todo = store
+            .get(id)
+            .ok_or_else(|| json_error(StatusCode::NOT_FOUND, "todo not found"))?;
+        Ok(Response::ok().json_typed(&todo))
+    })?;
+
+    app.patch("/todos/:id", |req| -> std::result::Result<Response, Response> {
+        let store = req.require_service::<TodoStore>()?;
+        let id = parse_id(&req)?;
+        let patch: UpdateTodo = req
+            .json_as()
+            .map_err(|e| json_error(StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")))?;
+        let todo = store
+            .update(id, patch)
+            .ok_or_else(|| json_error(StatusCode::NOT_FOUND, "todo not found"))?;
+        Ok(Response::ok().json_typed(&todo))
+    })?;
+
+    app.delete("/todos/:id", |req| -> std::result::Result<Response, Response> {
+        let store = req.require_service::<TodoStore>()?;
+        let id = parse_id(&req)?;
+        if store.delete(id) {
+            Ok(Response::no_content())
+        } else {
+            Err(json_error(StatusCode::NOT_FOUND, "todo not found"))
+        }
+    })?;
+
+    app.fallback(|_| json_error(StatusCode::NOT_FOUND, "route not found"));
+    app.listen(([127, 0, 0, 1], 8082))
+}
 ```
 
-Dynamic JSON (`req.json() -> Result<JsonValue, JsonError>`) and low-level `JsonScanner` / `JsonWriter` are also available.
+You can run the full version directly from this repository with `cargo run --example todo_api` and exercise it with `curl`:
 
-## Forms, Cookies & Multipart Uploads
+```bash
+# Create a todo
+curl -s -X POST http://127.0.0.1:8082/todos \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Write integration tests"}'
+# {"id":1,"title":"Write integration tests","done":false}
 
-```rust
-use ferro_http::{Response, SameSite, SetCookie};
+# Mark it done
+curl -s -X PATCH http://127.0.0.1:8082/todos/1 \
+  -H 'Content-Type: application/json' \
+  -d '{"done":true}'
+# {"id":1,"title":"Write integration tests","done":true}
 
-// application/x-www-form-urlencoded
-app.post("/login", |req| {
-    let user = req.form_param("user").unwrap_or_default();
-    Response::ok()
-        .cookie(
-            SetCookie::new("sid", "abc123")
-                .http_only(true)
-                .same_site(SameSite::Lax)
-                .path("/"),
-        )
-        .text(format!("welcome {user}"))
-})?;
-
-// Buffered multipart/form-data (for small forms)
-app.post("/upload-small", |req| match req.multipart() {
-    Ok(parts) => Response::ok().text(format!("received {} parts", parts.len())),
-    Err(e) => Response::bad_request(e.to_string()),
-})?;
+# Delete it
+curl -i -X DELETE http://127.0.0.1:8082/todos/1
+# HTTP/1.1 204 No Content
 ```
 
-For large file uploads with **O(1) RAM**, see `MultipartBodySink` / `StreamingMultipartParser` and `post_stream` in [WebSockets, SSE, Streaming, Proxy & Client](realtime-proxy-client.md).
+Next: [Routing](routing.md) explains path parameters, wildcards, route groups, and automatic `HEAD`/`OPTIONS`/`405` handling.

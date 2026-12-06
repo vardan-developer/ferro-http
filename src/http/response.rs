@@ -78,8 +78,10 @@ impl Response {
     }
 
     pub fn set_cookie(mut self, cookie: SetCookie) -> Self {
-        self.headers
-            .append_cow(Cow::Borrowed("Set-Cookie"), Cow::Owned(cookie.to_header_value()));
+        self.headers.append_cow(
+            Cow::Borrowed("Set-Cookie"),
+            Cow::Owned(cookie.to_header_value()),
+        );
         self
     }
 
@@ -136,8 +138,10 @@ impl Response {
     }
 
     pub fn file(mut self, file: FileBody, content_type: &str) -> Self {
-        self.headers
-            .set_cow(Cow::Borrowed("Content-Type"), Cow::Owned(content_type.to_owned()));
+        self.headers.set_cow(
+            Cow::Borrowed("Content-Type"),
+            Cow::Owned(content_type.to_owned()),
+        );
         self.body = Body::File(file);
         self
     }
@@ -228,5 +232,140 @@ impl Response {
             self.body,
             self.force_close,
         )
+    }
+}
+
+/// Conversion into an HTTP [`Response`].
+///
+/// Route handlers registered on [`crate::Router`] or [`crate::App`] can return any type
+/// implementing `IntoResponse`, including [`Response`], `String`, `&'static str`,
+/// `(StatusCode, ...)`, `()`, and `Result<T, E>` (enabling `?` inside handlers).
+pub trait IntoResponse {
+    fn into_response(self) -> Response;
+}
+
+impl IntoResponse for Response {
+    #[inline]
+    fn into_response(self) -> Response {
+        self
+    }
+}
+
+impl IntoResponse for String {
+    #[inline]
+    fn into_response(self) -> Response {
+        Response::ok().text(self)
+    }
+}
+
+impl IntoResponse for &'static str {
+    #[inline]
+    fn into_response(self) -> Response {
+        Response::ok().text(self)
+    }
+}
+
+impl IntoResponse for (StatusCode, Response) {
+    #[inline]
+    fn into_response(self) -> Response {
+        self.1.status(self.0)
+    }
+}
+
+impl IntoResponse for (StatusCode, String) {
+    #[inline]
+    fn into_response(self) -> Response {
+        Response::new(self.0).text(self.1)
+    }
+}
+
+impl IntoResponse for (StatusCode, &'static str) {
+    #[inline]
+    fn into_response(self) -> Response {
+        Response::new(self.0).text(self.1)
+    }
+}
+
+/// Produces an empty `200 OK` response.
+impl IntoResponse for () {
+    #[inline]
+    fn into_response(self) -> Response {
+        Response::ok()
+    }
+}
+
+impl<T: IntoResponse, E: IntoResponse> IntoResponse for std::result::Result<T, E> {
+    #[inline]
+    fn into_response(self) -> Response {
+        match self {
+            Ok(ok) => ok.into_response(),
+            Err(err) => err.into_response(),
+        }
+    }
+}
+
+impl IntoResponse for crate::http::json::JsonError {
+    #[inline]
+    fn into_response(self) -> Response {
+        Response::bad_request(self.to_string())
+    }
+}
+
+impl From<crate::http::json::JsonError> for Response {
+    #[inline]
+    fn from(err: crate::http::json::JsonError) -> Self {
+        Response::bad_request(err.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn body_str(r: Response) -> String {
+        match r.into_parts().3 {
+            Body::Bytes(b) => String::from_utf8(b).unwrap(),
+            Body::Static(b) => String::from_utf8(b.to_vec()).unwrap(),
+            Body::Empty => String::new(),
+            _ => panic!("unexpected body variant"),
+        }
+    }
+
+    #[test]
+    fn into_response_variants() {
+        let r = "hello".into_response();
+        assert_eq!(r.status_code(), StatusCode::OK);
+        assert_eq!(body_str(r), "hello");
+
+        let r = String::from("owned").into_response();
+        assert_eq!(r.status_code(), StatusCode::OK);
+        assert_eq!(body_str(r), "owned");
+
+        let r = ().into_response();
+        assert_eq!(r.status_code(), StatusCode::OK);
+        assert_eq!(body_str(r), "");
+
+        let r = (StatusCode::CREATED, "made").into_response();
+        assert_eq!(r.status_code(), StatusCode::CREATED);
+        assert_eq!(body_str(r), "made");
+
+        let r = (StatusCode::ACCEPTED, String::from("queued")).into_response();
+        assert_eq!(r.status_code(), StatusCode::ACCEPTED);
+        assert_eq!(body_str(r), "queued");
+
+        let r = (StatusCode::CREATED, Response::ok().text("override")).into_response();
+        assert_eq!(r.status_code(), StatusCode::CREATED);
+        assert_eq!(body_str(r), "override");
+
+        let ok: std::result::Result<&'static str, (StatusCode, &'static str)> = Ok("fine");
+        let r = ok.into_response();
+        assert_eq!(r.status_code(), StatusCode::OK);
+        assert_eq!(body_str(r), "fine");
+
+        let err: std::result::Result<&'static str, (StatusCode, &'static str)> =
+            Err((StatusCode::UNPROCESSABLE_ENTITY, "invalid"));
+        let r = err.into_response();
+        assert_eq!(r.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body_str(r), "invalid");
     }
 }

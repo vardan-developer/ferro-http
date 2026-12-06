@@ -28,10 +28,9 @@ mod imp {
     use crate::protocol::h3::frame::{
         is_reserved_h2_frame, parse_h3_frame, parse_h3_settings,
         write_h3_control_stream_init_with_qpack, write_h3_frame, H3FrameParse, H3_FRAME_DATA,
-        H3_FRAME_ERROR, H3_FRAME_HEADERS, H3_FRAME_SETTINGS, H3_FRAME_UNEXPECTED,
-        H3_MESSAGE_ERROR, H3_NO_ERROR, H3_SETTINGS_QPACK_BLOCKED_STREAMS,
-        H3_SETTINGS_QPACK_MAX_TABLE_CAPACITY, H3_STREAM_CONTROL, H3_STREAM_QPACK_DECODER,
-        H3_STREAM_QPACK_ENCODER,
+        H3_FRAME_ERROR, H3_FRAME_HEADERS, H3_FRAME_SETTINGS, H3_FRAME_UNEXPECTED, H3_MESSAGE_ERROR,
+        H3_NO_ERROR, H3_SETTINGS_QPACK_BLOCKED_STREAMS, H3_SETTINGS_QPACK_MAX_TABLE_CAPACITY,
+        H3_STREAM_CONTROL, H3_STREAM_QPACK_DECODER, H3_STREAM_QPACK_ENCODER,
     };
     use crate::protocol::h3::qpack::{
         encode_qpack_field, encode_qpack_section_ack, QpackDynamicEncoder, QpackDynamicTable,
@@ -227,6 +226,9 @@ mod imp {
     type SslGetErrorFn = unsafe extern "C" fn(*const c_void, c_int) -> c_int;
     type SslCtrlFn = unsafe extern "C" fn(*mut c_void, c_int, c_long, *mut c_void) -> c_long;
     type SslSet1HostFn = unsafe extern "C" fn(*mut c_void, *const c_char) -> c_int;
+    type SslSet1IpAscFn = unsafe extern "C" fn(*mut c_void, *const c_char) -> c_int;
+    type SslGet0ParamFn = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
+    type X509VerifyParamSet1IpAscFn = unsafe extern "C" fn(*mut c_void, *const c_char) -> c_int;
     type SslGetServernameFn = unsafe extern "C" fn(*const c_void, c_int) -> *const c_char;
     type SslSetSslCtxFn = unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void;
     type SslCtxGet0CertFn = unsafe extern "C" fn(*const c_void) -> *mut c_void;
@@ -291,6 +293,9 @@ mod imp {
         ssl_get_error: SslGetErrorFn,
         ssl_ctrl: SslCtrlFn,
         ssl_set1_host: SslSet1HostFn,
+        ssl_set1_ip_asc: Option<SslSet1IpAscFn>,
+        ssl_get0_param: Option<SslGet0ParamFn>,
+        x509_verify_param_set1_ip_asc: Option<X509VerifyParamSet1IpAscFn>,
         ssl_get_servername: SslGetServernameFn,
         ssl_set_ssl_ctx: SslSetSslCtxFn,
         ssl_ctx_get0_certificate: SslCtxGet0CertFn,
@@ -322,13 +327,25 @@ mod imp {
         ptr::null_mut()
     }
 
-    unsafe fn load_sym<T: Copy>(handle: *mut c_void, name: &[u8]) -> std::result::Result<T, String> {
+    unsafe fn load_sym<T: Copy>(
+        handle: *mut c_void,
+        name: &[u8],
+    ) -> std::result::Result<T, String> {
         let p = dlsym(handle, name.as_ptr().cast());
         if p.is_null() {
             let s = String::from_utf8_lossy(&name[..name.len().saturating_sub(1)]);
             return Err(format!("missing OpenSSL 3.5+ QUIC symbol `{s}`"));
         }
         Ok(std::mem::transmute_copy(&p))
+    }
+
+    unsafe fn load_opt_sym<T: Copy>(handle: *mut c_void, name: &[u8]) -> Option<T> {
+        let p = dlsym(handle, name.as_ptr().cast());
+        if p.is_null() {
+            None
+        } else {
+            Some(std::mem::transmute_copy(&p))
+        }
     }
 
     fn quic_api() -> Result<&'static QuicApi> {
@@ -355,10 +372,7 @@ mod imp {
                 ssl_ctx_set_alpn_protos: load_sym(ssl_h, b"SSL_CTX_set_alpn_protos\0")?,
                 ssl_select_next_proto: load_sym(ssl_h, b"SSL_select_next_proto\0")?,
                 ssl_ctx_set_verify: load_sym(ssl_h, b"SSL_CTX_set_verify\0")?,
-                ssl_ctx_load_verify_locations: load_sym(
-                    ssl_h,
-                    b"SSL_CTX_load_verify_locations\0",
-                )?,
+                ssl_ctx_load_verify_locations: load_sym(ssl_h, b"SSL_CTX_load_verify_locations\0")?,
                 ssl_ctx_set_default_verify_paths: load_sym(
                     ssl_h,
                     b"SSL_CTX_set_default_verify_paths\0",
@@ -395,6 +409,9 @@ mod imp {
                 ssl_get_error: load_sym(ssl_h, b"SSL_get_error\0")?,
                 ssl_ctrl: load_sym(ssl_h, b"SSL_ctrl\0")?,
                 ssl_set1_host: load_sym(ssl_h, b"SSL_set1_host\0")?,
+                ssl_set1_ip_asc: load_opt_sym(ssl_h, b"SSL_set1_ip_asc\0"),
+                ssl_get0_param: load_opt_sym(ssl_h, b"SSL_get0_param\0"),
+                x509_verify_param_set1_ip_asc: load_opt_sym(ch, b"X509_VERIFY_PARAM_set1_ip_asc\0"),
                 ssl_get_servername: load_sym(ssl_h, b"SSL_get_servername\0")?,
                 ssl_set_ssl_ctx: load_sym(ssl_h, b"SSL_set_SSL_CTX\0")?,
                 ssl_ctx_get0_certificate: load_sym(ssl_h, b"SSL_CTX_get0_certificate\0")?,
@@ -654,6 +671,9 @@ mod imp {
         client_ca_pem: Option<&Path>,
         require_client_cert: bool,
     ) -> Result<*mut c_void> {
+        let cert_c = path_to_cstr(cert_pem)?;
+        let key_c = path_to_cstr(key_pem)?;
+        let ca_c = client_ca_pem.map(path_to_cstr).transpose()?;
         let method = unsafe { (api.quic_server_method)() };
         if method.is_null() {
             return Err(Error::Tls(drain_openssl_errors(api)));
@@ -663,8 +683,6 @@ mod imp {
             return Err(Error::Tls(drain_openssl_errors(api)));
         }
 
-        let cert_c = path_to_cstr(cert_pem)?;
-        let key_c = path_to_cstr(key_pem)?;
         unsafe {
             if (api.ssl_ctx_use_cert_chain)(ctx, cert_c.as_ptr()) != 1 {
                 let err = drain_openssl_errors(api);
@@ -689,8 +707,7 @@ mod imp {
             }
             (api.ssl_ctx_set_alpn_cb)(ctx, h3_alpn_select_cb, ptr::null_mut());
 
-            if let Some(ca_path) = client_ca_pem {
-                let ca_c = path_to_cstr(ca_path)?;
+            if let (Some(ca_path), Some(ca_c)) = (client_ca_pem, ca_c.as_ref()) {
                 if (api.ssl_ctx_load_verify_locations)(ctx, ca_c.as_ptr(), ptr::null()) != 1 {
                     let err = drain_openssl_errors(api);
                     (api.ssl_ctx_free)(ctx);
@@ -991,13 +1008,29 @@ mod imp {
                 }
             }
 
-            let wake_fd = Arc::new(WakeFd::new()?);
+            let wake_fd = match WakeFd::new() {
+                Ok(w) => Arc::new(w),
+                Err(e) => {
+                    unsafe {
+                        (lctx.api.ssl_free)(listener);
+                    }
+                    stop_flag.store(true, Ordering::SeqCst);
+                    for w in &mut workers {
+                        w.wake_fd.signal();
+                        if let Some(t) = w.thread.take() {
+                            let _ = t.join();
+                        }
+                    }
+                    return Err(e.into());
+                }
+            };
+            let api = lctx.api;
             let send_listener = SendListener(listener);
             let bg_stop = Arc::clone(&stop_flag);
             let bg_wake = Arc::clone(&wake_fd);
             let bg_router = Arc::clone(&router);
             let bg_config = Arc::clone(&config);
-            let thread = thread::Builder::new()
+            let thread = match thread::Builder::new()
                 .name(format!("ferro-h3-{idx}"))
                 .spawn(move || {
                     let send_listener = send_listener;
@@ -1011,7 +1044,22 @@ mod imp {
                         bg_stop,
                         bg_wake,
                     );
-                })?;
+                }) {
+                Ok(t) => t,
+                Err(e) => {
+                    unsafe {
+                        (api.ssl_free)(listener);
+                    }
+                    stop_flag.store(true, Ordering::SeqCst);
+                    for w in &mut workers {
+                        w.wake_fd.signal();
+                        if let Some(t) = w.thread.take() {
+                            let _ = t.join();
+                        }
+                    }
+                    return Err(e.into());
+                }
+            };
 
             workers.push(H3WorkerHandle {
                 wake_fd,
@@ -1042,8 +1090,7 @@ mod imp {
         let wake_raw = wake_fd.read_raw_fd();
         let mut conns: Vec<H3Conn> = Vec::new();
         let mut next_conn_id: u64 = 1;
-        let deferred_queue: Arc<Mutex<Vec<DeferredH3Response>>> =
-            Arc::new(Mutex::new(Vec::new()));
+        let deferred_queue: Arc<Mutex<Vec<DeferredH3Response>>> = Arc::new(Mutex::new(Vec::new()));
         let mut date_cache = DateCache::new();
         let pipe_waker = Waker::from(Arc::new(PipeWaker {
             wake_fd: Arc::clone(&wake_fd),
@@ -1168,7 +1215,12 @@ mod imp {
                 }
 
                 // Flush server's critical unidirectional streams (Control + QPACK enc/dec).
-                flush_uni_buf(api, conn.ctrl_out, &mut conn.ctrl_out_buf, &mut conn.ctrl_out_pos);
+                flush_uni_buf(
+                    api,
+                    conn.ctrl_out,
+                    &mut conn.ctrl_out_buf,
+                    &mut conn.ctrl_out_pos,
+                );
                 flush_uni_buf(
                     api,
                     conn.qpack_enc_out,
@@ -1184,9 +1236,8 @@ mod imp {
 
                 // Accept newly opened peer streams (bidi request streams + uni control/QPACK).
                 loop {
-                    let st = unsafe {
-                        (api.ssl_accept_stream)(conn.ssl, SSL_ACCEPT_STREAM_NO_BLOCK)
-                    };
+                    let st =
+                        unsafe { (api.ssl_accept_stream)(conn.ssl, SSL_ACCEPT_STREAM_NO_BLOCK) };
                     if st.is_null() {
                         break;
                     }
@@ -1464,8 +1515,11 @@ mod imp {
                                     st.file_body = None;
                                     st.out_done = true;
                                 } else {
-                                    match read_file_at(&fb.file, fb.offset, &mut file_scratch[..want])
-                                    {
+                                    match read_file_at(
+                                        &fb.file,
+                                        fb.offset,
+                                        &mut file_scratch[..want],
+                                    ) {
                                         Ok(n) if n > 0 => {
                                             fb.offset += n as u64;
                                             fb.length -= n as u64;
@@ -1567,7 +1621,8 @@ mod imp {
                     (api.ssl_handle_events)(conn.ssl);
                 }
 
-                if conn.req_streams.is_empty() && now.duration_since(conn.last_activity) > idle_timeout
+                if conn.req_streams.is_empty()
+                    && now.duration_since(conn.last_activity) > idle_timeout
                 {
                     conn.dead = true;
                 }
@@ -1844,7 +1899,16 @@ mod imp {
                         rb.received_bytes = next_total;
                         rb.data_frame_remaining -= take as u64;
                         if let Some(ref mut active_sink) = rb.sink {
-                            let chunk_res = active_sink.on_chunk(&st.in_buf[..take]);
+                            let chunk_res =
+                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                    active_sink.on_chunk(&st.in_buf[..take])
+                                }))
+                                .unwrap_or_else(|_| {
+                                    eprintln!(
+                                        "ferro-http: handler panicked in HTTP/3 BodySink::on_chunk"
+                                    );
+                                    Err(Response::internal_error())
+                                });
                             st.in_buf.drain(..take);
                             if let Err(early_resp) = chunk_res {
                                 attach_h3_response(
@@ -1987,7 +2051,15 @@ mod imp {
                     } = *rb;
 
                     if let Some(active_sink) = sink {
-                        match active_sink.finish(trailers) {
+                        let outcome =
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                                active_sink.finish(trailers)
+                            }))
+                            .unwrap_or_else(|payload| {
+                                log_h3_handler_panic(payload.as_ref());
+                                crate::routing::BodySinkFinish::Ready(Response::internal_error())
+                            });
+                        match outcome {
                             crate::routing::BodySinkFinish::Ready(resp) => {
                                 attach_h3_response(
                                     sid,
@@ -2003,7 +2075,7 @@ mod imp {
                                 let q = Arc::clone(deferred_queue);
                                 let w = Arc::clone(wake_fd);
                                 spawn(async move {
-                                    let resp = fut.await;
+                                    let resp = CatchUnwindH3Future(fut).await;
                                     q.lock().unwrap_or_else(|e| e.into_inner()).push(
                                         DeferredH3Response {
                                             conn_id,
@@ -2024,7 +2096,9 @@ mod imp {
 
                     match router.resolve(&req) {
                         ResolvedRoute::Inline { handler, params } => {
-                            let resp = router.execute_handler(req, handler.as_ref(), params);
+                            let resp = run_h3_catching_panic(|| {
+                                router.execute_handler(req, handler.as_ref(), params)
+                            });
                             attach_h3_response(
                                 sid,
                                 st,
@@ -2036,7 +2110,7 @@ mod imp {
                             );
                         }
                         ResolvedRoute::BuiltIn(resp) => {
-                            let resp = router.execute_builtin(req, resp);
+                            let resp = run_h3_catching_panic(|| router.execute_builtin(req, resp));
                             attach_h3_response(
                                 sid,
                                 st,
@@ -2068,11 +2142,31 @@ mod imp {
                             });
                         }
                         ResolvedRoute::Async { handler, params } => {
-                            let fut = router.execute_async(req, handler, params);
+                            let fut =
+                                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                    router.execute_async(req, handler, params)
+                                })) {
+                                    Ok(f) => f,
+                                    Err(_) => {
+                                        eprintln!(
+                                            "ferro-http: HTTP/3 async handler setup panicked"
+                                        );
+                                        attach_h3_response(
+                                            sid,
+                                            st,
+                                            Response::internal_error(),
+                                            date,
+                                            &config.server_name,
+                                            qpack_encoder,
+                                            qpack_enc_buf,
+                                        );
+                                        return Ok(());
+                                    }
+                                };
                             let q = Arc::clone(deferred_queue);
                             let w = Arc::clone(wake_fd);
                             spawn(async move {
-                                let resp = fut.await;
+                                let resp = CatchUnwindH3Future(fut).await;
                                 q.lock().unwrap_or_else(|e| e.into_inner()).push(
                                     DeferredH3Response {
                                         conn_id,
@@ -2085,6 +2179,47 @@ mod imp {
                         }
                     }
                     return Ok(());
+                }
+            }
+        }
+    }
+
+    fn log_h3_handler_panic(payload: &(dyn std::any::Any + Send)) {
+        if let Some(s) = payload.downcast_ref::<&str>() {
+            eprintln!("ferro-http: caught HTTP/3 handler panic: {s}");
+        } else if let Some(s) = payload.downcast_ref::<String>() {
+            eprintln!("ferro-http: caught HTTP/3 handler panic: {s}");
+        } else {
+            eprintln!("ferro-http: caught HTTP/3 handler panic");
+        }
+    }
+
+    fn run_h3_catching_panic<F: FnOnce() -> Response>(f: F) -> Response {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+            Ok(resp) => resp,
+            Err(payload) => {
+                log_h3_handler_panic(payload.as_ref());
+                Response::internal_error()
+            }
+        }
+    }
+
+    struct CatchUnwindH3Future(crate::async_rt::BoxFuture<'static, Response>);
+
+    impl std::future::Future for CatchUnwindH3Future {
+        type Output = Response;
+
+        fn poll(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Self::Output> {
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.0.as_mut().poll(cx)
+            })) {
+                Ok(p) => p,
+                Err(payload) => {
+                    log_h3_handler_panic(payload.as_ref());
+                    std::task::Poll::Ready(Response::internal_error())
                 }
             }
         }
@@ -2228,7 +2363,9 @@ mod imp {
         let name = unsafe { (api.x509_get_subject_name)(cert) };
         let res = if !name.is_null() {
             let mut buf = [0u8; 512];
-            let p = unsafe { (api.x509_name_oneline)(name, buf.as_mut_ptr().cast(), buf.len() as c_int) };
+            let p = unsafe {
+                (api.x509_name_oneline)(name, buf.as_mut_ptr().cast(), buf.len() as c_int)
+            };
             if !p.is_null() {
                 let nul = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
                 std::str::from_utf8(&buf[..nul]).ok().map(Arc::from)
@@ -2328,7 +2465,11 @@ mod imp {
             timeout: Duration,
         ) -> Result<Self> {
             let sni = server_name.into();
-            let authority = format!("{sni}:{}", addr.port());
+            let authority = if sni.contains(':') && !sni.starts_with('[') {
+                format!("[{sni}]:{}", addr.port())
+            } else {
+                format!("{sni}:{}", addr.port())
+            };
             let tls_cfg = TlsClientConfig {
                 server_name: sni,
                 insecure_skip_verify,
@@ -2381,7 +2522,13 @@ mod imp {
                 } else {
                     (api.ssl_ctx_set_verify)(ctx, SSL_VERIFY_PEER, ptr::null());
                     if let Some(ref ca) = tls_cfg.ca_pem {
-                        let ca_c = path_to_cstr(ca)?;
+                        let ca_c = match path_to_cstr(ca) {
+                            Ok(c) => c,
+                            Err(e) => {
+                                (api.ssl_ctx_free)(ctx);
+                                return Err(e);
+                            }
+                        };
                         if (api.ssl_ctx_load_verify_locations)(ctx, ca_c.as_ptr(), ptr::null()) != 1
                         {
                             let err = drain_openssl_errors(api);
@@ -2469,18 +2616,101 @@ mod imp {
                 )));
             }
 
-            let host_c = CString::new(tls_cfg.server_name.as_str())
-                .map_err(|_| Error::Config("invalid SNI hostname".into()))?;
-            unsafe {
-                (api.ssl_ctrl)(
-                    ssl,
-                    SSL_CTRL_SET_TLSEXT_HOSTNAME,
-                    c_long::from(TLSEXT_NAMETYPE_HOST_NAME),
-                    host_c.as_ptr() as *mut c_void,
-                );
-                if !tls_cfg.insecure_skip_verify && tls_cfg.server_name.parse::<IpAddr>().is_err() {
-                    let _ = (api.ssl_set1_host)(ssl, host_c.as_ptr());
+            let raw_name = tls_cfg.server_name.trim();
+            let unbracketed = raw_name
+                .strip_prefix('[')
+                .and_then(|s| s.strip_suffix(']'))
+                .unwrap_or(raw_name);
+            let is_ip = !unbracketed.is_empty() && unbracketed.parse::<IpAddr>().is_ok();
+
+            if raw_name.is_empty() {
+                if !tls_cfg.insecure_skip_verify {
+                    unsafe {
+                        (api.ssl_free)(ssl);
+                        (api.ssl_ctx_free)(ctx);
+                    }
+                    return Err(Error::Tls(
+                        "TLS certificate verification requires a non-empty server_name".into(),
+                    ));
                 }
+            } else if is_ip {
+                // RFC 6066 §3: do not send IP literals in SNI host_name; verify against IP SANs.
+                if !tls_cfg.insecure_skip_verify {
+                    let ip_c = match CString::new(unbracketed) {
+                        Ok(c) => c,
+                        Err(_) => {
+                            unsafe {
+                                (api.ssl_free)(ssl);
+                                (api.ssl_ctx_free)(ctx);
+                            }
+                            return Err(Error::Tls(
+                                "server IP address contains interior NUL".into(),
+                            ));
+                        }
+                    };
+                    let ok = unsafe {
+                        if let Some(set1_ip) = api.ssl_set1_ip_asc {
+                            set1_ip(ssl, ip_c.as_ptr()) == 1
+                        } else if let (Some(get0_param), Some(set1_ip)) =
+                            (api.ssl_get0_param, api.x509_verify_param_set1_ip_asc)
+                        {
+                            let param = get0_param(ssl);
+                            !param.is_null() && set1_ip(param, ip_c.as_ptr()) == 1
+                        } else {
+                            (api.ssl_free)(ssl);
+                            (api.ssl_ctx_free)(ctx);
+                            return Err(Error::Tls(
+                                "OpenSSL IP identity verification symbols unavailable".into(),
+                            ));
+                        }
+                    };
+                    if !ok {
+                        let err = drain_openssl_errors(api);
+                        unsafe {
+                            (api.ssl_free)(ssl);
+                            (api.ssl_ctx_free)(ctx);
+                        }
+                        return Err(Error::Tls(format!(
+                            "QUIC IP identity verification setup failed for '{unbracketed}': {err}"
+                        )));
+                    }
+                }
+            } else {
+                let host_c = match CString::new(raw_name) {
+                    Ok(c) => c,
+                    Err(_) => {
+                        unsafe {
+                            (api.ssl_free)(ssl);
+                            (api.ssl_ctx_free)(ctx);
+                        }
+                        return Err(Error::Config("invalid SNI hostname".into()));
+                    }
+                };
+                let host_ok = unsafe {
+                    (api.ssl_ctrl)(
+                        ssl,
+                        SSL_CTRL_SET_TLSEXT_HOSTNAME,
+                        c_long::from(TLSEXT_NAMETYPE_HOST_NAME),
+                        host_c.as_ptr() as *mut c_void,
+                    );
+                    if !tls_cfg.insecure_skip_verify {
+                        (api.ssl_set1_host)(ssl, host_c.as_ptr()) == 1
+                    } else {
+                        true
+                    }
+                };
+                if !host_ok {
+                    let err = drain_openssl_errors(api);
+                    unsafe {
+                        (api.ssl_free)(ssl);
+                        (api.ssl_ctx_free)(ctx);
+                    }
+                    return Err(Error::Tls(format!(
+                        "SSL_set1_host failed for '{raw_name}': {err}"
+                    )));
+                }
+            }
+            unsafe {
                 (api.ssl_set_blocking_mode)(ssl, 0);
                 (api.ssl_set_default_stream_mode)(ssl, SSL_DEFAULT_STREAM_MODE_NONE);
                 (api.ssl_set_incoming_stream_policy)(ssl, SSL_INCOMING_STREAM_POLICY_ACCEPT, 0);
@@ -2515,9 +2745,8 @@ mod imp {
             }
 
             // Open client HTTP/3 Control stream + QPACK streams.
-            let ctrl_out = unsafe {
-                (api.ssl_new_stream)(ssl, SSL_STREAM_FLAG_UNI | SSL_STREAM_FLAG_ADVANCE)
-            };
+            let ctrl_out =
+                unsafe { (api.ssl_new_stream)(ssl, SSL_STREAM_FLAG_UNI | SSL_STREAM_FLAG_ADVANCE) };
             if ctrl_out.is_null() {
                 let err = drain_openssl_errors(api);
                 unsafe {
@@ -2535,7 +2764,16 @@ mod imp {
                 H3_QPACK_BLOCKED_STREAMS,
                 &mut ctrl_init,
             );
-            write_all_quic(api, ssl, ctrl_out, udp.as_raw_fd(), &ctrl_init, deadline)?;
+            if let Err(e) =
+                write_all_quic(api, ssl, ctrl_out, udp.as_raw_fd(), &ctrl_init, deadline)
+            {
+                unsafe {
+                    (api.ssl_free)(ctrl_out);
+                    (api.ssl_free)(ssl);
+                    (api.ssl_ctx_free)(ctx);
+                }
+                return Err(e);
+            }
 
             let qpack_enc_out = unsafe {
                 let s = (api.ssl_new_stream)(ssl, SSL_STREAM_FLAG_UNI | SSL_STREAM_FLAG_ADVANCE);
@@ -2595,15 +2833,21 @@ mod imp {
                 return Err(Error::Tls("QPACK encoder stream unavailable".into()));
             };
             let deadline = Instant::now() + self.timeout;
-            write_all_quic(self.api, self.ssl, enc, self.udp.as_raw_fd(), bytes, deadline)
+            write_all_quic(
+                self.api,
+                self.ssl,
+                enc,
+                self.udp.as_raw_fd(),
+                bytes,
+                deadline,
+            )
         }
 
         fn drain_uni_in(&mut self, tmp: &mut [u8]) -> Result<bool> {
             let mut progress = false;
             loop {
-                let u = unsafe {
-                    (self.api.ssl_accept_stream)(self.ssl, SSL_ACCEPT_STREAM_NO_BLOCK)
-                };
+                let u =
+                    unsafe { (self.api.ssl_accept_stream)(self.ssl, SSL_ACCEPT_STREAM_NO_BLOCK) };
                 if u.is_null() {
                     break;
                 }
@@ -2791,8 +3035,7 @@ mod imp {
                             st.resp_buf.extend_from_slice(&tmp[..n]);
                             made_progress = true;
                         } else {
-                            let state =
-                                unsafe { (self.api.ssl_get_stream_read_state)(st.ssl) };
+                            let state = unsafe { (self.api.ssl_get_stream_read_state)(st.ssl) };
                             if state == SSL_STREAM_STATE_FINISHED {
                                 st.read_done = true;
                                 made_progress = true;
@@ -2853,10 +3096,7 @@ mod imp {
             requests: &[(&Method, &str, &HeaderMap, &[u8])],
         ) -> Result<Vec<(StatusCode, HeaderMap, Vec<u8>)>> {
             let res = self.request_batch_with_trailers_sync(requests)?;
-            Ok(res
-                .into_iter()
-                .map(|(s, h, b, _)| (s, h, b))
-                .collect())
+            Ok(res.into_iter().map(|(s, h, b, _)| (s, h, b)).collect())
         }
 
         fn request_batch_with_trailers_sync(
@@ -2875,9 +3115,7 @@ mod imp {
                     return Err(Error::Tls(drain_openssl_errors(self.api)));
                 }
                 let mut req_wire = Vec::with_capacity(256 + body.len());
-                let authority = headers
-                    .get("host")
-                    .unwrap_or(&self.default_authority);
+                let authority = headers.get("host").unwrap_or(&self.default_authority);
                 encode_h3_request(method, authority, path, headers, body, &mut req_wire);
                 streams.push(ClientReqStream {
                     ssl: s,
@@ -2940,8 +3178,7 @@ mod imp {
                                 st.resp_buf.extend_from_slice(&tmp[..n]);
                                 made_progress = true;
                             } else {
-                                let state =
-                                    unsafe { (self.api.ssl_get_stream_read_state)(st.ssl) };
+                                let state = unsafe { (self.api.ssl_get_stream_read_state)(st.ssl) };
                                 if state == SSL_STREAM_STATE_FINISHED {
                                     st.read_done = true;
                                     made_progress = true;
@@ -3099,7 +3336,9 @@ mod imp {
         _router: Arc<Router>,
         _config: Arc<ServerConfig>,
     ) -> Result<H3ServerHandle> {
-        Err(Error::Tls("HTTP/3 requires Linux or macOS with OpenSSL 3.5+".into()))
+        Err(Error::Tls(
+            "HTTP/3 requires Linux or macOS with OpenSSL 3.5+".into(),
+        ))
     }
 }
 

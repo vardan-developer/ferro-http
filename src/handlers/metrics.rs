@@ -245,10 +245,7 @@ impl Metrics {
             "ferro_http_request_duration_seconds_bucket{{le=\"+Inf\"}} {cumulative}"
         );
         let sum_secs = (snap.latency_sum_us as f64) / 1_000_000.0;
-        let _ = writeln!(
-            out,
-            "ferro_http_request_duration_seconds_sum {sum_secs:.6}"
-        );
+        let _ = writeln!(out, "ferro_http_request_duration_seconds_sum {sum_secs:.6}");
         let _ = writeln!(
             out,
             "ferro_http_request_duration_seconds_count {cumulative}"

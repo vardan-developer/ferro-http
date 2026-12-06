@@ -23,7 +23,7 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: rustfmt, clippy
 
       - name: Verify zero external dependencies
         run: |
@@ -35,13 +35,45 @@ jobs:
           print("Verified: [dependencies] is empty (0 external crates).")
           PY
 
-      - name: Clippy (-D warnings)
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (default features, -D warnings)
         run: cargo clippy --all-targets -- -D warnings
 
-      - name: Rustdoc (-D warnings)
+      - name: Clippy (all features, -D warnings)
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Rustdoc (all features, -D warnings)
         env:
           RUSTDOCFLAGS: "-D warnings"
-        run: cargo doc --no-deps
+        run: cargo doc --no-deps --all-features
 
-      - name: Run full test suite
-        run: cargo test --quiet
+      - name: Install h2spec v2.6.0 (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL https://github.com/summerwind/h2spec/releases/download/v2.6.0/h2spec_linux_amd64.tar.gz \
+            | tar -xz -C /tmp
+          sudo install -m 0755 /tmp/h2spec /usr/local/bin/h2spec
+          h2spec --version
+
+      - name: Run test suite (default features)
+        run: cargo test --no-fail-fast
+
+      - name: Run test suite (all features)
+        run: cargo test --all-features --no-fail-fast
+
+      - name: Run doctests (all features)
+        run: cargo test --doc --all-features
+
+  msrv:
+    name: MSRV (Rust 1.82.0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust 1.82.0
+        uses: dtolnay/rust-toolchain@1.82.0
+
+      - name: Check MSRV compatibility
+        run: cargo check --all-targets --all-features

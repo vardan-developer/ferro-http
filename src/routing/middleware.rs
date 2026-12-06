@@ -2,7 +2,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use crate::async_rt::BoxFuture;
-use crate::http::{HeaderMap, Request, Response};
+use crate::http::{HeaderMap, IntoResponse, Request, Response};
 use crate::protocol::ws::WsAccept;
 
 /// Outcome returned by [`BodySink::finish`] once an inbound streaming request body completes.
@@ -92,25 +92,27 @@ pub trait Handler: Send + Sync + 'static {
     }
 }
 
-impl<F> Handler for F
+impl<F, R> Handler for F
 where
-    F: Fn(Request) -> Response + Send + Sync + 'static,
+    F: Fn(Request) -> R + Send + Sync + 'static,
+    R: IntoResponse,
 {
     #[inline]
     fn call(&self, req: Request) -> Response {
-        (self)(req)
+        (self)(req).into_response()
     }
 }
 
 pub struct BlockingHandler<F>(pub F);
 
-impl<F> Handler for BlockingHandler<F>
+impl<F, R> Handler for BlockingHandler<F>
 where
-    F: Fn(Request) -> Response + Send + Sync + 'static,
+    F: Fn(Request) -> R + Send + Sync + 'static,
+    R: IntoResponse,
 {
     #[inline]
     fn call(&self, req: Request) -> Response {
-        (self.0)(req)
+        (self.0)(req).into_response()
     }
 
     #[inline]
@@ -124,10 +126,11 @@ pub struct AsyncHandler<F, Fut> {
     _marker: std::marker::PhantomData<fn() -> Fut>,
 }
 
-impl<F, Fut> AsyncHandler<F, Fut>
+impl<F, Fut, R> AsyncHandler<F, Fut>
 where
     F: Fn(Request) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Response> + Send + 'static,
+    Fut: Future<Output = R> + Send + 'static,
+    R: IntoResponse,
 {
     pub fn new(f: F) -> Self {
         Self {
@@ -137,10 +140,11 @@ where
     }
 }
 
-impl<F, Fut> Handler for AsyncHandler<F, Fut>
+impl<F, Fut, R> Handler for AsyncHandler<F, Fut>
 where
     F: Fn(Request) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Response> + Send + 'static,
+    Fut: Future<Output = R> + Send + 'static,
+    R: IntoResponse,
 {
     fn call(&self, _req: Request) -> Response {
         Response::internal_error()
@@ -152,7 +156,8 @@ where
     }
 
     fn call_async(&self, req: Request) -> BoxFuture<'static, Response> {
-        Box::pin((self.f)(req))
+        let fut = (self.f)(req);
+        Box::pin(async move { fut.await.into_response() })
     }
 }
 
@@ -288,10 +293,7 @@ pub struct AsyncNext {
 }
 
 impl AsyncNext {
-    pub(crate) fn new(
-        middlewares: Arc<[Arc<dyn Middleware>]>,
-        handler: Arc<dyn Handler>,
-    ) -> Self {
+    pub(crate) fn new(middlewares: Arc<[Arc<dyn Middleware>]>, handler: Arc<dyn Handler>) -> Self {
         Self {
             middlewares,
             index: 0,

@@ -72,7 +72,9 @@ impl MethodTable {
         let has_get = self.standard[Method::Get.standard_index().unwrap()].is_some();
         for m in &order {
             let idx = m.standard_index().unwrap();
-            if self.standard[idx].is_some() || (*m == Method::Head && has_get) || *m == Method::Options
+            if self.standard[idx].is_some()
+                || (*m == Method::Head && has_get)
+                || *m == Method::Options
             {
                 methods.push(m.as_str());
             }
@@ -110,6 +112,7 @@ pub enum RadixLookup {
     },
     MethodNotAllowed {
         allow: String,
+        #[allow(dead_code)]
         params: PathParams,
     },
     NotFound,
@@ -123,6 +126,7 @@ pub enum RadixLookupRef<'a> {
     },
     MethodNotAllowed {
         allow: String,
+        #[allow(dead_code)]
         params: PathParams,
     },
     NotFound,
@@ -138,7 +142,12 @@ impl RadixTree {
         Self::default()
     }
 
-    pub fn insert(&mut self, pattern: &str, method: Method, handler: Arc<dyn Handler>) -> Result<()> {
+    pub fn insert(
+        &mut self,
+        pattern: &str,
+        method: Method,
+        handler: Arc<dyn Handler>,
+    ) -> Result<()> {
         if !pattern.starts_with('/') {
             return Err(Error::RouteConflict(format!(
                 "route pattern must start with '/': {pattern}"
@@ -431,23 +440,11 @@ fn longest_common_prefix(a: &str, b: &str) -> usize {
 }
 
 fn params_len(params: &PathParams) -> usize {
-    params.iter().count()
+    params.len()
 }
 
 fn truncate_params(params: &mut PathParams, len: usize) {
-    if params_len(params) == len {
-        return;
-    }
-    let kept: Vec<(String, String)> = params
-        .iter()
-        .take(len)
-        .map(|(k, v)| (k.to_owned(), v.to_owned()))
-        .collect();
-    let mut rebuilt = PathParams::new();
-    for (k, v) in kept {
-        rebuilt.push(k, v);
-    }
-    *params = rebuilt;
+    params.truncate(len);
 }
 
 fn collect_methods(node: &Node, mask: &mut u16, custom: &mut Vec<String>) {
@@ -488,6 +485,106 @@ fn collect_methods(node: &Node, mask: &mut u16, custom: &mut Vec<String>) {
             if !custom.iter().any(|c| c == name) {
                 custom.push(name.clone());
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::{Request, Response};
+
+    fn h(tag: &'static str) -> Arc<dyn Handler> {
+        Arc::new(move |_req: Request| Response::ok().text(tag))
+    }
+
+    #[test]
+    fn static_beats_param_and_param_beats_wildcard() {
+        let mut tree = RadixTree::new();
+        tree.insert("/files/*rest", Method::Get, h("wild")).unwrap();
+        tree.insert("/files/:name", Method::Get, h("param"))
+            .unwrap();
+        tree.insert("/files/latest", Method::Get, h("static"))
+            .unwrap();
+
+        match tree.lookup(&Method::Get, "/files/latest") {
+            RadixLookup::Matched { params, .. } => assert!(params.is_empty()),
+            _ => panic!("expected static match"),
+        }
+        match tree.lookup(&Method::Get, "/files/report%201.pdf") {
+            RadixLookup::Matched { params, .. } => {
+                assert_eq!(params.get("name"), Some("report 1.pdf"));
+                assert_eq!(params.get_raw("name"), Some("report%201.pdf"));
+            }
+            _ => panic!("expected param match"),
+        }
+        match tree.lookup(&Method::Get, "/files/a/b/c") {
+            RadixLookup::Matched { params, .. } => {
+                assert_eq!(params.get("rest"), Some("a/b/c"));
+            }
+            _ => panic!("expected wildcard match"),
+        }
+    }
+
+    #[test]
+    fn head_falls_back_to_get_and_405_sets_allow() {
+        let mut tree = RadixTree::new();
+        tree.insert("/items", Method::Get, h("list")).unwrap();
+        tree.insert("/items", Method::Post, h("create")).unwrap();
+
+        assert!(matches!(
+            tree.lookup(&Method::Head, "/items"),
+            RadixLookup::Matched { .. }
+        ));
+        match tree.lookup(&Method::Delete, "/items") {
+            RadixLookup::MethodNotAllowed { allow, .. } => {
+                assert!(allow.contains("GET"));
+                assert!(allow.contains("HEAD"));
+                assert!(allow.contains("POST"));
+                assert!(allow.contains("OPTIONS"));
+            }
+            _ => panic!("expected 405"),
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_and_conflicting_route_patterns() {
+        let mut tree = RadixTree::new();
+        assert!(tree
+            .insert("no-leading-slash", Method::Get, h("x"))
+            .is_err());
+        assert!(tree.insert("/a/*mid/b", Method::Get, h("x")).is_err());
+        tree.insert("/users/:id", Method::Get, h("a")).unwrap();
+        assert!(tree.insert("/users/:id", Method::Get, h("b")).is_err());
+        assert!(tree.insert("/users/:uid", Method::Post, h("c")).is_err());
+    }
+
+    #[test]
+    fn extracts_multiple_nested_params() {
+        let mut tree = RadixTree::new();
+        tree.insert("/orgs/:org/repos/:repo", Method::Get, h("r"))
+            .unwrap();
+        match tree.lookup(&Method::Get, "/orgs/rust%20lang/repos/ferro+http") {
+            RadixLookup::Matched { params, .. } => {
+                assert_eq!(params.get("org"), Some("rust lang"));
+                assert_eq!(params.get("repo"), Some("ferro+http"));
+            }
+            _ => panic!("expected multi-param match"),
+        }
+    }
+
+    #[test]
+    fn backtracking_does_not_double_decode_or_corrupt_param_raw() {
+        let mut tree = RadixTree::new();
+        tree.insert("/:a/:b/end", Method::Get, h("deep")).unwrap();
+        tree.insert("/:a/*rest", Method::Get, h("wild")).unwrap();
+        match tree.lookup(&Method::Get, "/foo%2520bar/baz/miss") {
+            RadixLookup::Matched { params, .. } => {
+                assert_eq!(params.get("a"), Some("foo%20bar"));
+                assert_eq!(params.get_raw("a"), Some("foo%2520bar"));
+                assert_eq!(params.get("rest"), Some("baz/miss"));
+            }
+            _ => panic!("expected wildcard match after backtrack"),
         }
     }
 }

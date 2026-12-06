@@ -877,11 +877,10 @@ impl Handler for ReverseProxy {
                     r
                 }
             }
-            UpstreamTarget::Unix(sock) => self.client.request_unix(
-                sock.clone(),
-                req.method().clone(),
-                path_and_query,
-            ),
+            UpstreamTarget::Unix(sock) => {
+                self.client
+                    .request_unix(sock.clone(), req.method().clone(), path_and_query)
+            }
         };
 
         for (name, val) in req.headers().iter() {
@@ -974,7 +973,12 @@ impl Handler for ReverseProxy {
         }
         let ws_targets: Vec<(usize, WsUpstreamTarget)> = candidates
             .into_iter()
-            .map(|idx| (idx, target_to_ws(&self.pool.nodes[idx].target, &path_and_query)))
+            .map(|idx| {
+                (
+                    idx,
+                    target_to_ws(&self.pool.nodes[idx].target, &path_and_query),
+                )
+            })
             .collect();
 
         let mut ws_cfg = WsClientConfig {
@@ -1067,10 +1071,8 @@ impl Handler for ReverseProxy {
                 let target = &pool.nodes[node_idx].target;
                 let mut creq = match target {
                     UpstreamTarget::Url(u) => {
-                        let r = client.request(
-                            method.clone(),
-                            format!("{}{path_and_query}", u.base),
-                        );
+                        let r =
+                            client.request(method.clone(), format!("{}{path_and_query}", u.base));
                         if force_h2 || u.h2c || is_grpc {
                             r.http2()
                         } else {

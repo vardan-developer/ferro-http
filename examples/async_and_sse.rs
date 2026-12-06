@@ -1,3 +1,18 @@
+//! Async handlers (`get_async` / `post_async`), background CPU offloading (`spawn_blocking`),
+//! and push-based Server-Sent Events (`Response::sse`).
+//!
+//! Run:
+//! ```bash
+//! cargo run --example async_and_sse -- 127.0.0.1:8080
+//! ```
+//!
+//! Try it:
+//! ```bash
+//! curl -s http://127.0.0.1:8080/delay/50
+//! curl -s -X POST http://127.0.0.1:8080/hash -d 'ferro-http'
+//! curl -N http://127.0.0.1:8080/events?n=3
+//! ```
+
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -35,17 +50,19 @@ fn main() -> ferro_http::Result<()> {
             .unwrap_or(50)
             .min(10_000);
         sleep(Duration::from_millis(ms)).await;
-        Response::ok().json_raw(format!(r#"{{"slept_ms":{ms},"proto":"{}"}}"#, req.version()))
+        Response::ok().json_raw(format!(
+            r#"{{"slept_ms":{ms},"proto":"{}"}}"#,
+            req.version()
+        ))
     })?;
 
     // Mixing async I/O with background CPU work via `spawn_blocking`.
     app.post_async("/hash", |mut req| async move {
         let data = req.take_body();
         let digest = spawn_blocking(move || {
-            data.iter()
-                .fold(0xcbf2_9ce4_8422_2325u64, |acc, &b| {
-                    (acc ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-                })
+            data.iter().fold(0xcbf2_9ce4_8422_2325u64, |acc, &b| {
+                (acc ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+            })
         })
         .await
         .unwrap_or(0);

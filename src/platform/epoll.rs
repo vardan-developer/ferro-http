@@ -22,11 +22,6 @@ impl Epoll {
         })
     }
 
-    #[inline]
-    pub fn raw_fd(&self) -> RawFd {
-        self.fd.as_raw_fd()
-    }
-
     pub fn add(&self, fd: RawFd, events: u32, token: u64) -> io::Result<()> {
         let ev = epoll_event {
             events,
@@ -39,6 +34,7 @@ impl Epoll {
         Ok(())
     }
 
+    #[allow(dead_code)]
     pub fn modify(&self, fd: RawFd, events: u32, token: u64) -> io::Result<()> {
         let ev = epoll_event {
             events,

@@ -17,13 +17,13 @@ mod imp {
     use crate::platform::epoll::Epoll;
     #[cfg(target_os = "macos")]
     use crate::platform::kqueue::{kevent, Kqueue, EVFILT_READ, EVFILT_WRITE};
-    #[cfg(target_os = "linux")]
-    use crate::platform::sys::{
-        epoll_event, EPOLLERR, EPOLLET, EPOLLHUP, EPOLLIN, EPOLLOUT, EPOLLRDHUP,
-    };
     use crate::platform::sys::{
         connect_tcp_nonblocking, connect_unix_nonblocking, get_so_error, last_os_error, read, recv,
         send, EAGAIN, EINTR, MSG_DONTWAIT, MSG_NOSIGNAL, MSG_PEEK,
+    };
+    #[cfg(target_os = "linux")]
+    use crate::platform::sys::{
+        epoll_event, EPOLLERR, EPOLLET, EPOLLHUP, EPOLLIN, EPOLLOUT, EPOLLRDHUP,
     };
 
     const DEADLINE_SWEEP_INTERVAL: Duration = Duration::from_millis(50);

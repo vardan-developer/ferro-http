@@ -3,7 +3,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::os::fd::{OwnedFd, RawFd};
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{
+    AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering,
+};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
@@ -122,6 +124,7 @@ impl WorkerSlot {
         })
     }
 
+    #[allow(dead_code)]
     #[inline]
     pub fn is_running(&self) -> bool {
         self.state.load(Ordering::Acquire) == WORKER_RUNNING
@@ -598,9 +601,10 @@ impl Pool {
 
     pub fn all_stopped(&self) -> bool {
         let threads = self.threads.lock().unwrap_or_else(|e| e.into_inner());
-        self.slots.iter().enumerate().all(|(i, s)| {
-            threads[i].is_none() || s.state.load(Ordering::Acquire) == WORKER_STOPPED
-        })
+        self.slots
+            .iter()
+            .enumerate()
+            .all(|(i, s)| threads[i].is_none() || s.state.load(Ordering::Acquire) == WORKER_STOPPED)
     }
 
     pub fn join_all(&self) {

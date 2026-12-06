@@ -1,4 +1,7 @@
 /target
+**/target
+/book
+/_site
 **/*.rs.bk
 *.pem
 *.key

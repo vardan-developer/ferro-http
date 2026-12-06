@@ -179,7 +179,9 @@ impl StaticFiles {
     pub fn serve(&self, req: &Request) -> Response {
         let raw_path = req.path();
         let rel_encoded = if !self.strip_prefix.is_empty() {
-            raw_path.strip_prefix(&self.strip_prefix).unwrap_or(raw_path)
+            raw_path
+                .strip_prefix(&self.strip_prefix)
+                .unwrap_or(raw_path)
         } else {
             raw_path
         };
@@ -334,8 +336,8 @@ impl StaticFiles {
 
     #[cfg(target_os = "linux")]
     fn open_confined(&self, rel: &str) -> std::result::Result<(File, String), StatusCode> {
-        use std::os::fd::AsRawFd;
         use crate::platform::sys::openat2_beneath;
+        use std::os::fd::AsRawFd;
 
         let target = if rel.is_empty() {
             self.index_file.as_str()
@@ -516,6 +518,7 @@ fn if_range_allows(req: &Request, etag: &str, mtime: i64) -> bool {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
 enum ParsedRanges {
     Single(u64, u64),
     Multiple(Vec<(u64, u64)>),
@@ -587,16 +590,33 @@ fn parse_ranges(header: &str, size: u64) -> ParsedRanges {
             }
         }
         1 => ParsedRanges::Single(out[0].0, out[0].1),
-        _ => ParsedRanges::Multiple(out),
+        _ => {
+            // Guard against multi-range memory amplification (RFC 9110 §14.2 allows ignoring
+            // overlapping or abusive Range headers and serving the full 200 OK representation).
+            // Also bound total buffered multipart bytes so multi-range on huge files falls back
+            // to zero-copy `sendfile` instead of allocating heap RAM proportional to file size.
+            const MAX_MULTIPART_TOTAL_BYTES: u64 = 16 * 1024 * 1024;
+            let mut total_len: u64 = 0;
+            for &(start, end) in &out {
+                let len = (end - start).saturating_add(1);
+                total_len = match total_len.checked_add(len) {
+                    Some(v) if v <= size && v <= MAX_MULTIPART_TOTAL_BYTES => v,
+                    _ => return ParsedRanges::Ignore,
+                };
+            }
+            let mut sorted = out.clone();
+            sorted.sort_unstable_by_key(|&(s, e)| (s, e));
+            for w in sorted.windows(2) {
+                if w[1].0 <= w[0].1 {
+                    return ParsedRanges::Ignore;
+                }
+            }
+            ParsedRanges::Multiple(out)
+        }
     }
 }
 
-fn build_multipart_body(
-    all: &[u8],
-    ranges: &[(u64, u64)],
-    total_size: u64,
-    mime: &str,
-) -> Vec<u8> {
+fn build_multipart_body(all: &[u8], ranges: &[(u64, u64)], total_size: u64, mime: &str) -> Vec<u8> {
     let mut out = Vec::new();
     for &(start, end) in ranges {
         let hdr = format!(
@@ -687,5 +707,33 @@ pub fn mime_for_path(path: &Path) -> &'static str {
         Some("pdf") => "application/pdf",
         Some("xml") => "application/xml",
         _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_ranges_rejects_16x_overlapping_amplification() {
+        let header = format!("bytes={}", vec!["0-"; 16].join(","));
+        assert_eq!(parse_ranges(&header, 1024 * 1024), ParsedRanges::Ignore);
+    }
+
+    #[test]
+    fn parse_ranges_rejects_partial_overlap_and_excess_sum() {
+        assert_eq!(parse_ranges("bytes=0-10,5-15", 100), ParsedRanges::Ignore);
+        assert_eq!(parse_ranges("bytes=10-20,0-10", 100), ParsedRanges::Ignore);
+        assert_eq!(parse_ranges("bytes=0-9,0-9", 100), ParsedRanges::Ignore);
+    }
+
+    #[test]
+    fn parse_ranges_accepts_disjoint_multi_and_single_ranges() {
+        assert_eq!(parse_ranges("bytes=0-3", 10), ParsedRanges::Single(0, 3));
+        assert_eq!(
+            parse_ranges("bytes=0-3,5-9", 10),
+            ParsedRanges::Multiple(vec![(0, 3), (5, 9)])
+        );
+        assert_eq!(parse_ranges("bytes=50-60", 10), ParsedRanges::Unsatisfiable);
     }
 }

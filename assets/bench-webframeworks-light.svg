@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="386" viewBox="0 0 1120 386" role="img" aria-label="Official the-benchmarker/web-frameworks results">
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="386" viewBox="0 0 1120 386" role="img" aria-label="Self-run the-benchmarker/web-frameworks results">
   <rect width="1120" height="386" rx="16" fill="#F3F3F3"/>
-  <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#111111">Official <tspan font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" fill="#E8550C">the-benchmarker/web-frameworks</tspan> (zrk 3.0.5)</text>
+  <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#111111">Self-Run <tspan font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" fill="#E8550C">the-benchmarker/web-frameworks</tspan> (zrk 3.0.5)</text>
   <text x="1096" y="34" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#52504E">--cpuset-cpus=0-3 server vs 4-11 zrk · c=64/256/512</text>
   <g transform="translate(20,56)">
   <rect width="352" height="288" rx="12" fill="#E9E9E8" stroke="rgba(17,17,17,0.11)" stroke-width="1"/>

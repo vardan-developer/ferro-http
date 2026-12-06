@@ -9,10 +9,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use ferro_http::protocol::ws::frame::{
+use ferro_http::__internal::protocol::ws::frame::{
     apply_mask_in_place, OP_BINARY, OP_CLOSE, OP_CONT, OP_PING, OP_PONG, OP_TEXT,
 };
-use ferro_http::protocol::ws::handshake::compute_accept_key;
+use ferro_http::__internal::protocol::ws::handshake::compute_accept_key;
 use ferro_http::{
     App, Backend, BodyStream, HeaderMap, Response, ServerConfig, ServerHandle, StatusCode,
     TlsConfig, TlsVersion, WsAccept, WsConn, WsHandler, WsMessage,
@@ -89,7 +89,11 @@ fn read_until_double_crlf(stream: &mut TcpStream) -> (String, Vec<u8>) {
             return (head, rest);
         }
         let n = read_retry(stream, &mut tmp).expect("read HTTP head");
-        assert!(n > 0, "EOF before end of headers; got {:?}", String::from_utf8_lossy(&buf));
+        assert!(
+            n > 0,
+            "EOF before end of headers; got {:?}",
+            String::from_utf8_lossy(&buf)
+        );
         buf.extend_from_slice(&tmp[..n]);
     }
 }
@@ -130,7 +134,11 @@ fn read_server_frame(stream: &mut TcpStream, leftover: &mut Vec<u8>) -> (u8, Vec
         let mut tmp = [0u8; 4096];
         while buf.len() < need {
             let n = read_retry(stream, &mut tmp).expect("read server ws frame");
-            assert!(n > 0, "unexpected EOF waiting for {need} bytes (have {})", buf.len());
+            assert!(
+                n > 0,
+                "unexpected EOF waiting for {need} bytes (have {})",
+                buf.len()
+            );
             buf.extend_from_slice(&tmp[..n]);
         }
     };
@@ -140,7 +148,11 @@ fn read_server_frame(stream: &mut TcpStream, leftover: &mut Vec<u8>) -> (u8, Vec
     let b1 = leftover[1];
     assert_eq!(b0 & 0x80, 0x80, "server frames must have FIN=1");
     assert_eq!(b0 & 0x70, 0, "server frames must have RSV=0");
-    assert_eq!(b1 & 0x80, 0, "server frames MUST NOT be masked (RFC 6455 §5.1)");
+    assert_eq!(
+        b1 & 0x80,
+        0,
+        "server frames MUST NOT be masked (RFC 6455 §5.1)"
+    );
     let opcode = b0 & 0x0F;
     let len7 = b1 & 0x7F;
     let (plen, hdr_len) = match len7 {
@@ -303,7 +315,10 @@ fn run_ws_plain_suite(backend: Backend) {
         let (mut s, head, mut rest) =
             connect_ws(addr, "/room/lobby", "Sec-WebSocket-Protocol: foo, chat\r\n");
         let expected_accept = compute_accept_key("dGhlIHNhbXBsZSBub25jZQ==");
-        assert!(head.starts_with("HTTP/1.1 101 Switching Protocols"), "got: {head}");
+        assert!(
+            head.starts_with("HTTP/1.1 101 Switching Protocols"),
+            "got: {head}"
+        );
         assert!(head.contains(&format!("Sec-WebSocket-Accept: {expected_accept}")));
         assert!(head.contains("Sec-WebSocket-Protocol: chat"));
 
@@ -313,10 +328,38 @@ fn run_ws_plain_suite(backend: Backend) {
 
         // Send 3-part fragmented UTF-8 text message with interleaved Ping in the middle.
         let mut batch = Vec::new();
-        batch.extend_from_slice(&build_client_frame(false, 0, OP_TEXT, true, [1, 2, 3, 4], b"frag-"));
-        batch.extend_from_slice(&build_client_frame(true, 0, OP_PING, true, [5, 6, 7, 8], b"ping-mid"));
-        batch.extend_from_slice(&build_client_frame(false, 0, OP_CONT, true, [9, 10, 11, 12], "🦀".as_bytes()));
-        batch.extend_from_slice(&build_client_frame(true, 0, OP_CONT, true, [13, 14, 15, 16], b"-end"));
+        batch.extend_from_slice(&build_client_frame(
+            false,
+            0,
+            OP_TEXT,
+            true,
+            [1, 2, 3, 4],
+            b"frag-",
+        ));
+        batch.extend_from_slice(&build_client_frame(
+            true,
+            0,
+            OP_PING,
+            true,
+            [5, 6, 7, 8],
+            b"ping-mid",
+        ));
+        batch.extend_from_slice(&build_client_frame(
+            false,
+            0,
+            OP_CONT,
+            true,
+            [9, 10, 11, 12],
+            "🦀".as_bytes(),
+        ));
+        batch.extend_from_slice(&build_client_frame(
+            true,
+            0,
+            OP_CONT,
+            true,
+            [13, 14, 15, 16],
+            b"-end",
+        ));
         s.write_all(&batch).unwrap();
 
         let (op1, p1) = read_server_frame(&mut s, &mut rest);
@@ -404,7 +447,14 @@ fn run_ws_plain_suite(backend: Backend) {
         ),
         (
             "/echo",
-            build_client_frame(true, 0, OP_CLOSE, true, [1, 2, 3, 4], &1005u16.to_be_bytes()),
+            build_client_frame(
+                true,
+                0,
+                OP_CLOSE,
+                true,
+                [1, 2, 3, 4],
+                &1005u16.to_be_bytes(),
+            ),
             1002,
         ),
         (
@@ -492,7 +542,9 @@ fn run_tls_and_wss_suite(backend: Backend) {
     let (cert, key) = generate_self_signed_cert(&dir);
 
     let big_file = dir.path().join("big.bin");
-    let big_bytes: Vec<u8> = (0..(1024 * 1024usize)).map(|i| ((i * 17 + 3) % 251) as u8).collect();
+    let big_bytes: Vec<u8> = (0..(1024 * 1024usize))
+        .map(|i| ((i * 17 + 3) % 251) as u8)
+        .collect();
     fs::write(&big_file, &big_bytes).unwrap();
 
     let mut cfg = ServerConfig {
@@ -804,7 +856,10 @@ fn tls13_alpn_and_wss_conformance_kqueue() {
 fn tls_invalid_cert_path_fails_fast() {
     let cfg = ServerConfig {
         bind_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
-        tls: Some(TlsConfig::new("/nonexistent/cert.pem", "/nonexistent/key.pem")),
+        tls: Some(TlsConfig::new(
+            "/nonexistent/cert.pem",
+            "/nonexistent/key.pem",
+        )),
         ..ServerConfig::default()
     };
     let app = App::with_config(cfg);
@@ -813,4 +868,159 @@ fn tls_invalid_cert_path_fails_fast() {
         Ok(_) => panic!("expected TLS startup error"),
         Err(other) => panic!("expected Error::Tls, got {other}"),
     }
+}
+
+fn generate_ca_and_san_leaf(
+    dir: &TempDir,
+    prefix: &str,
+    san: &str,
+    ca_cert: &std::path::Path,
+    ca_key: &std::path::Path,
+) -> (PathBuf, PathBuf) {
+    let key = dir.path().join(format!("{prefix}.key"));
+    let csr = dir.path().join(format!("{prefix}.csr"));
+    let cert = dir.path().join(format!("{prefix}.crt"));
+    let ext = dir.path().join(format!("{prefix}.ext"));
+
+    fs::write(
+        &ext,
+        format!(
+            "basicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName={san}\n"
+        ),
+    )
+    .unwrap();
+
+    let run = |args: &[&str]| {
+        let st = Command::new("openssl")
+            .args(args)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .expect("openssl CLI must be installed");
+        assert!(st.success(), "openssl {args:?} failed");
+    };
+
+    run(&[
+        "req",
+        "-new",
+        "-newkey",
+        "ec",
+        "-pkeyopt",
+        "ec_paramgen_curve:prime256v1",
+        "-nodes",
+        "-keyout",
+        key.to_str().unwrap(),
+        "-out",
+        csr.to_str().unwrap(),
+        "-subj",
+        "/CN=wrong.example",
+    ]);
+    run(&[
+        "x509",
+        "-req",
+        "-in",
+        csr.to_str().unwrap(),
+        "-CA",
+        ca_cert.to_str().unwrap(),
+        "-CAkey",
+        ca_key.to_str().unwrap(),
+        "-CAcreateserial",
+        "-out",
+        cert.to_str().unwrap(),
+        "-days",
+        "1",
+        "-extfile",
+        ext.to_str().unwrap(),
+    ]);
+    (cert, key)
+}
+
+#[test]
+fn tls_client_verifies_ip_literal_san_and_rejects_mismatch() {
+    let dir = TempDir::new("ferro-ip-san");
+    let ca_cert = dir.path().join("ca.crt");
+    let ca_key = dir.path().join("ca.key");
+    let st = Command::new("openssl")
+        .args([
+            "req",
+            "-x509",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:prime256v1",
+            "-nodes",
+            "-keyout",
+            ca_key.to_str().unwrap(),
+            "-out",
+            ca_cert.to_str().unwrap(),
+            "-days",
+            "1",
+            "-subj",
+            "/CN=Ferro Test CA",
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("openssl CLI must be installed");
+    assert!(st.success(), "openssl CA generation failed");
+
+    let (bad_cert, bad_key) =
+        generate_ca_and_san_leaf(&dir, "bad", "DNS:wrong.example", &ca_cert, &ca_key);
+    let (good_cert, good_key) =
+        generate_ca_and_san_leaf(&dir, "good", "IP:127.0.0.1", &ca_cert, &ca_key);
+
+    // 1. Server with cert signed by trusted CA, but SAN only has DNS:wrong.example.
+    //    Client connecting to https://127.0.0.1:<port> with verification enabled MUST reject it!
+    let mut bad_cfg = ServerConfig {
+        bind_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
+        tls: Some(TlsConfig::new(&bad_cert, &bad_key)),
+        ..ServerConfig::default()
+    };
+    bad_cfg.scaling.min_workers = 1;
+    bad_cfg.scaling.max_workers = 1;
+    let mut bad_app = App::with_config(bad_cfg);
+    bad_app.get("/ok", |_| "nope").unwrap();
+    let bad_srv = bad_app.start_background().unwrap();
+    let bad_port = bad_srv.addr().port();
+
+    // 2. Server with cert signed by trusted CA with IP:127.0.0.1 SAN MUST succeed!
+    let mut good_cfg = ServerConfig {
+        bind_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
+        tls: Some(TlsConfig::new(&good_cert, &good_key)),
+        ..ServerConfig::default()
+    };
+    good_cfg.scaling.min_workers = 1;
+    good_cfg.scaling.max_workers = 1;
+    let mut good_app = App::with_config(good_cfg);
+    good_app.get("/ok", |_| "verified-ip").unwrap();
+    let good_srv = good_app.start_background().unwrap();
+    let good_port = good_srv.addr().port();
+
+    ferro_http::block_on(async {
+        let client = ferro_http::Client::with_config(ferro_http::ClientConfig {
+            ca_pem: Some(ca_cert.clone()),
+            insecure_skip_verify: false,
+            ..ferro_http::ClientConfig::default()
+        });
+
+        let mismatch = client
+            .get(format!("https://127.0.0.1:{bad_port}/ok"))
+            .send()
+            .await;
+        assert!(
+            mismatch.is_err(),
+            "HTTPS client to IP literal must reject cert lacking matching IP SAN, got {mismatch:?}"
+        );
+
+        let matched = client
+            .get(format!("https://127.0.0.1:{good_port}/ok"))
+            .send()
+            .await
+            .expect("HTTPS client to IP literal must accept cert with matching IP:127.0.0.1 SAN");
+        assert_eq!(matched.status(), StatusCode::OK);
+        assert_eq!(matched.text().unwrap(), "verified-ip");
+    });
+
+    bad_srv.shutdown();
+    good_srv.shutdown();
 }

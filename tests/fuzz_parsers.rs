@@ -1,9 +1,9 @@
+use ferro_http::__internal::protocol::http1::chunked::ChunkedDecoder;
+use ferro_http::__internal::protocol::http1::parser::HeadParser;
+use ferro_http::__internal::protocol::BodyDecode;
 use ferro_http::config::Limits;
 use ferro_http::handlers::negotiate_encoding;
 use ferro_http::http::{parse_http_date, percent_decode, Method, Response, Uri};
-use ferro_http::protocol::http1::chunked::ChunkedDecoder;
-use ferro_http::protocol::http1::parser::HeadParser;
-use ferro_http::protocol::BodyDecode;
 use ferro_http::{Encoding, Router};
 
 /// Deterministic xorshift64* PRNG for fast, reproducible adversarial fuzzing with zero deps.
@@ -160,7 +160,9 @@ fn fuzz_uri_date_encoding_and_radix_40k_cases() {
     let mut router = Router::new();
     router.get("/", |_| Response::ok()).unwrap();
     router.get("/api/v1/users/:id", |_| Response::ok()).unwrap();
-    router.get("/api/v1/users/:id/posts/:pid", |_| Response::ok()).unwrap();
+    router
+        .get("/api/v1/users/:id/posts/:pid", |_| Response::ok())
+        .unwrap();
     router.get("/static/*path", |_| Response::ok()).unwrap();
     let avail = [Encoding::Zstd, Encoding::Brotli, Encoding::Gzip];
 
@@ -188,15 +190,22 @@ fn fuzz_uri_date_encoding_and_radix_40k_cases() {
 
 #[test]
 fn fuzz_websocket_frame_decoder_30k_cases() {
-    use ferro_http::protocol::ws::frame::{WsDecodeResult, WsDecoder};
+    use ferro_http::__internal::protocol::ws::frame::{WsDecodeResult, WsDecoder};
 
     let mut rng = Rng(0xA5A5_5A5A_1357_2468);
     let seeds: &[&[u8]] = &[
-        &[0x81, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58],
+        &[
+            0x81, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58,
+        ],
         &[0x88, 0x82, 0x01, 0x02, 0x03, 0x04, 0x02, 0xea],
-        &[0x01, 0x82, 0x11, 0x22, 0x33, 0x44, 0x70, 0x43, 0x80, 0x82, 0x11, 0x22, 0x33, 0x44, 0x72, 0x45],
+        &[
+            0x01, 0x82, 0x11, 0x22, 0x33, 0x44, 0x70, 0x43, 0x80, 0x82, 0x11, 0x22, 0x33, 0x44,
+            0x72, 0x45,
+        ],
         &[0x82, 0xfe, 0x00, 0x80, 0xaa, 0xbb, 0xcc, 0xdd],
-        &[0x82, 0xff, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0, 0, 0, 0],
+        &[
+            0x82, 0xff, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0, 0, 0, 0,
+        ],
     ];
 
     for i in 0..30_000 {
@@ -242,8 +251,7 @@ fn fuzz_websocket_frame_decoder_30k_cases() {
                         break;
                     }
                 }
-                WsDecodeResult::FragmentConsumed(n)
-                | WsDecodeResult::Event { consumed: n, .. } => {
+                WsDecodeResult::FragmentConsumed(n) | WsDecodeResult::Event { consumed: n, .. } => {
                     assert!(n > 0);
                     pos += n;
                 }
@@ -255,9 +263,9 @@ fn fuzz_websocket_frame_decoder_30k_cases() {
 
 #[test]
 fn fuzz_hpack_and_h2_connection_30k_cases() {
-    use ferro_http::protocol::h2::frame::CLIENT_PREFACE;
-    use ferro_http::protocol::h2::hpack::HpackDecoder;
-    use ferro_http::protocol::h2::H2Connection;
+    use ferro_http::__internal::protocol::h2::frame::CLIENT_PREFACE;
+    use ferro_http::__internal::protocol::h2::hpack::HpackDecoder;
+    use ferro_http::__internal::protocol::h2::H2Connection;
 
     let mut rng = Rng(0x2026_1205_CAFE_F00D);
 
@@ -372,14 +380,26 @@ fn fuzz_json_and_multipart_30k_cases() {
 
 #[test]
 fn fuzz_ws_permessage_deflate_15k_cases() {
+    use ferro_http::__internal::protocol::ws::frame::{
+        encode_client_frame, WsDecoder, OP_BINARY, OP_TEXT,
+    };
     use ferro_http::handlers::deflate_ws_payload;
-    use ferro_http::protocol::ws::frame::{encode_client_frame, WsDecoder, OP_BINARY, OP_TEXT};
 
     let mut rng = Rng(0x7692_DEAD_C0DE_BEEF);
-    let valid_comp = deflate_ws_payload(b"hello permessage-deflate fuzzing world! ".repeat(8).as_slice())
-        .unwrap_or_default();
+    let valid_comp = deflate_ws_payload(
+        b"hello permessage-deflate fuzzing world! "
+            .repeat(8)
+            .as_slice(),
+    )
+    .unwrap_or_default();
     let mut seed_frame = Vec::new();
-    encode_client_frame(OP_TEXT, true, &valid_comp, [0xA1, 0xB2, 0xC3, 0xD4], &mut seed_frame);
+    encode_client_frame(
+        OP_TEXT,
+        true,
+        &valid_comp,
+        [0xA1, 0xB2, 0xC3, 0xD4],
+        &mut seed_frame,
+    );
 
     for i in 0..15_000 {
         let mut dec = if i % 2 == 0 {
@@ -411,8 +431,13 @@ fn fuzz_ws_permessage_deflate_15k_cases() {
             steps += 1;
             let end = (pos + 1 + rng.gen_range(32)).min(wire.len());
             match dec.decode(&wire[pos..end]) {
-                ferro_http::protocol::ws::frame::WsDecodeResult::FragmentConsumed(n)
-                | ferro_http::protocol::ws::frame::WsDecodeResult::Event { consumed: n, .. } => {
+                ferro_http::__internal::protocol::ws::frame::WsDecodeResult::FragmentConsumed(
+                    n,
+                )
+                | ferro_http::__internal::protocol::ws::frame::WsDecodeResult::Event {
+                    consumed: n,
+                    ..
+                } => {
                     pos += n.max(1);
                 }
                 _ => break,
@@ -423,12 +448,12 @@ fn fuzz_ws_permessage_deflate_15k_cases() {
 
 #[test]
 fn fuzz_h3_qpack_and_frame_decoders_30k_cases() {
-    use ferro_http::http::HeaderMap;
-    use ferro_http::protocol::h3::frame::{parse_h3_frame, parse_h3_settings};
-    use ferro_http::protocol::h3::qpack::{decode_qpack_block, encode_qpack_headers};
-    use ferro_http::protocol::h3::{
+    use ferro_http::__internal::protocol::h3::frame::{parse_h3_frame, parse_h3_settings};
+    use ferro_http::__internal::protocol::h3::qpack::{decode_qpack_block, encode_qpack_headers};
+    use ferro_http::__internal::protocol::h3::{
         decode_h3_request_stream, decode_h3_response, encode_h3_request,
     };
+    use ferro_http::http::HeaderMap;
 
     let mut rng = Rng(0x9114_9204_CAFE_1234);
     let mut seed_req = Vec::new();
@@ -482,7 +507,7 @@ fn fuzz_h3_qpack_and_frame_decoders_30k_cases() {
 
 #[test]
 fn fuzz_qpack_dynamic_table_15k_cases() {
-    use ferro_http::protocol::h3::qpack::{
+    use ferro_http::__internal::protocol::h3::qpack::{
         decode_qpack_block_with_table, encode_qpack_duplicate, encode_qpack_indexed_dynamic,
         encode_qpack_indexed_post_base, encode_qpack_insert_literal, encode_qpack_insert_name_ref,
         encode_qpack_prefix, encode_qpack_set_capacity, QpackDynamicTable,
@@ -526,7 +551,7 @@ fn fuzz_qpack_dynamic_table_15k_cases() {
 
 #[test]
 fn fuzz_proxy_protocol_v1_v2_20k_cases() {
-    use ferro_http::protocol::proxy_protocol::{
+    use ferro_http::__internal::protocol::proxy_protocol::{
         encode_proxy_v1, encode_proxy_v2, parse_proxy_header, ProxyHeaderDecode,
     };
     use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -599,7 +624,9 @@ fn fuzz_traceparent_and_hs256_jwt_15k_cases() {
 
     let mut rng = Rng(0x7EAC_E000_1234_5678);
     let secret = b"fuzz-hs256-secret-key-0123456789";
-    let verifier = JwtAuth::hs256(secret.to_vec()).issuer("ferro").audience("api");
+    let verifier = JwtAuth::hs256(secret.to_vec())
+        .issuer("ferro")
+        .audience("api");
 
     let mut claims = JsonValue::object();
     claims.insert("sub", "user-42");
@@ -650,7 +677,7 @@ fn fuzz_traceparent_and_hs256_jwt_15k_cases() {
 
 #[test]
 fn fuzz_qpack_dynamic_encoder_roundtrip_15k_cases() {
-    use ferro_http::protocol::h3::qpack::{
+    use ferro_http::__internal::protocol::h3::qpack::{
         decode_qpack_block_with_table, encode_qpack_insert_count_increment,
         encode_qpack_section_ack, QpackDynamicEncoder, QpackDynamicTable,
     };
@@ -845,10 +872,9 @@ ferro_http::ferro_json! {
 #[test]
 fn fuzz_phase11_streaming_multipart_x509_and_ferro_json_50k_cases() {
     use ferro_http::http::parse_multipart;
-    use ferro_http::{
-        parse_x509_not_after_unix, FromJson, MultipartError, MultipartEvent,
-        StreamingMultipartParser, ToJson,
-    };
+    #[cfg(feature = "acme")]
+    use ferro_http::parse_x509_not_after_unix;
+    use ferro_http::{FromJson, MultipartError, MultipartEvent, StreamingMultipartParser, ToJson};
 
     let mut rng = Rng(0x1111_CAFE_BEEF_4242);
 
@@ -921,47 +947,62 @@ fn fuzz_phase11_streaming_multipart_x509_and_ferro_json_50k_cases() {
     // 2. 15,000 cases fuzzing `parse_x509_not_after_unix` with mutated ASN.1 DER wrapped in PEM.
     //    Synthetic minimal DER seed: SEQUENCE { SEQUENCE { [0] v3, serial 1, sig SEQ, issuer SEQ,
     //    validity SEQ { UTCTime 250101000000Z, GeneralizedTime 20500101000000Z } } }
-    let der_seed: &[u8] = &[
-        0x30, 0x30, 0x30, 0x2E, 0xA0, 0x03, 0x02, 0x01, 0x02, 0x02, 0x01, 0x01, 0x30, 0x00, 0x30,
-        0x00, 0x30, 0x20, 0x17, 0x0D, b'2', b'5', b'0', b'1', b'0', b'1', b'0', b'0', b'0', b'0',
-        b'0', b'0', b'Z', 0x18, 0x0F, b'2', b'0', b'5', b'0', b'0', b'1', b'0', b'1', b'0', b'0',
-        b'0', b'0', b'0', b'0', b'Z',
-    ];
-    let encode_std_b64 = |bytes: &[u8]| -> String {
-        const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut s = String::with_capacity((bytes.len() * 4).div_ceil(3) + 4);
-        for c in bytes.chunks(3) {
-            let b0 = c[0] as u32;
-            let b1 = if c.len() > 1 { c[1] as u32 } else { 0 };
-            let b2 = if c.len() > 2 { c[2] as u32 } else { 0 };
-            let n = (b0 << 16) | (b1 << 8) | b2;
-            s.push(T[((n >> 18) & 63) as usize] as char);
-            s.push(T[((n >> 12) & 63) as usize] as char);
-            s.push(if c.len() > 1 { T[((n >> 6) & 63) as usize] as char } else { '=' });
-            s.push(if c.len() > 2 { T[(n & 63) as usize] as char } else { '=' });
-        }
-        s
-    };
-    let valid_pem = format!(
-        "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
-        encode_std_b64(der_seed)
-    );
-    assert_eq!(parse_x509_not_after_unix(&valid_pem).unwrap(), 2_524_608_000);
-
-    for i in 0..15_000 {
-        let mutated = if i % 4 == 0 {
-            let len = rng.gen_range(128);
-            let mut v = vec![0u8; len];
-            rng.fill_bytes(&mut v);
-            v
-        } else {
-            mutate_http_bytes(&mut rng, der_seed)
+    #[cfg(feature = "acme")]
+    {
+        let der_seed: &[u8] = &[
+            0x30, 0x30, 0x30, 0x2E, 0xA0, 0x03, 0x02, 0x01, 0x02, 0x02, 0x01, 0x01, 0x30, 0x00,
+            0x30, 0x00, 0x30, 0x20, 0x17, 0x0D, b'2', b'5', b'0', b'1', b'0', b'1', b'0', b'0',
+            b'0', b'0', b'0', b'0', b'Z', 0x18, 0x0F, b'2', b'0', b'5', b'0', b'0', b'1', b'0',
+            b'1', b'0', b'0', b'0', b'0', b'0', b'0', b'Z',
+        ];
+        let encode_std_b64 = |bytes: &[u8]| -> String {
+            const T: &[u8; 64] =
+                b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            let mut s = String::with_capacity((bytes.len() * 4).div_ceil(3) + 4);
+            for c in bytes.chunks(3) {
+                let b0 = c[0] as u32;
+                let b1 = if c.len() > 1 { c[1] as u32 } else { 0 };
+                let b2 = if c.len() > 2 { c[2] as u32 } else { 0 };
+                let n = (b0 << 16) | (b1 << 8) | b2;
+                s.push(T[((n >> 18) & 63) as usize] as char);
+                s.push(T[((n >> 12) & 63) as usize] as char);
+                s.push(if c.len() > 1 {
+                    T[((n >> 6) & 63) as usize] as char
+                } else {
+                    '='
+                });
+                s.push(if c.len() > 2 {
+                    T[(n & 63) as usize] as char
+                } else {
+                    '='
+                });
+            }
+            s
         };
-        let pem = format!(
+        let valid_pem = format!(
             "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
-            encode_std_b64(&mutated)
+            encode_std_b64(der_seed)
         );
-        let _ = parse_x509_not_after_unix(&pem);
+        assert_eq!(
+            parse_x509_not_after_unix(&valid_pem).unwrap(),
+            2_524_608_000
+        );
+
+        for i in 0..15_000 {
+            let mutated = if i % 4 == 0 {
+                let len = rng.gen_range(128);
+                let mut v = vec![0u8; len];
+                rng.fill_bytes(&mut v);
+                v
+            } else {
+                mutate_http_bytes(&mut rng, der_seed)
+            };
+            let pem = format!(
+                "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
+                encode_std_b64(&mutated)
+            );
+            let _ = parse_x509_not_after_unix(&pem);
+        }
     }
 
     // 3. 15,000 cases fuzzing `ferro_json!`-generated `FuzzRecord::from_json_bytes` & round-trip.

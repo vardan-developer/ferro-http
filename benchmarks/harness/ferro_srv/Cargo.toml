@@ -1,0 +1,16 @@
+[package]
+name = "ferro_bench_srv"
+version = "0.1.0"
+edition = "2021"
+
+# Standalone crate: keep cargo from adopting the parent ferro-http manifest.
+[workspace]
+
+[dependencies]
+ferro-http = { path = "../../.." }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

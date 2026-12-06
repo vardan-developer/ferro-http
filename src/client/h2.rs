@@ -17,7 +17,7 @@ use crate::protocol::h2::frame::{
     write_settings_ack, write_window_update, FrameHeader, CLIENT_PREFACE,
     DEFAULT_INITIAL_WINDOW_SIZE, DEFAULT_MAX_FRAME_SIZE, FLAG_ACK, FLAG_END_HEADERS,
     FLAG_END_STREAM, FLAG_PADDED, FLAG_PRIORITY, FRAME_CONTINUATION, FRAME_DATA, FRAME_GOAWAY,
-    FRAME_HEADER_LEN, FRAME_HEADERS, FRAME_PING, FRAME_RST_STREAM, FRAME_SETTINGS,
+    FRAME_HEADERS, FRAME_HEADER_LEN, FRAME_PING, FRAME_RST_STREAM, FRAME_SETTINGS,
     FRAME_WINDOW_UPDATE, MAX_ALLOWED_FRAME_SIZE, SETTINGS_ENABLE_PUSH, SETTINGS_HEADER_TABLE_SIZE,
     SETTINGS_INITIAL_WINDOW_SIZE, SETTINGS_MAX_CONCURRENT_STREAMS, SETTINGS_MAX_FRAME_SIZE,
 };
@@ -95,9 +95,9 @@ impl H2ClientConn {
                 }
                 FRAME_WINDOW_UPDATE => {
                     if hdr.stream_id == 0 && payload.len() == 4 {
-                        let inc = u32::from_be_bytes([
-                            payload[0], payload[1], payload[2], payload[3],
-                        ]) & 0x7FFF_FFFF;
+                        let inc =
+                            u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]])
+                                & 0x7FFF_FFFF;
                         conn.conn_send_window = conn.conn_send_window.saturating_add(inc as i64);
                     }
                 }
@@ -126,7 +126,9 @@ impl H2ClientConn {
 
     #[inline]
     pub fn is_reusable(&self) -> bool {
-        !self.goaway_received && self.next_stream_id < 0x7FFF_0000 && self.stream.is_probably_alive()
+        !self.goaway_received
+            && self.next_stream_id < 0x7FFF_0000
+            && self.stream.is_probably_alive()
     }
 
     /// Returns `true` if the server advertised RFC 8441 `SETTINGS_ENABLE_CONNECT_PROTOCOL = 1`.
@@ -195,7 +197,12 @@ impl H2ClientConn {
     pub(crate) async fn read_frame(&mut self, deadline: Instant) -> Result<(FrameHeader, Vec<u8>)> {
         self.ensure_bytes(FRAME_HEADER_LEN, deadline).await?;
         let hdr = FrameHeader::parse(&self.buf[self.pos..self.pos + FRAME_HEADER_LEN]).ok_or_else(
-            || Error::Io(io::Error::new(io::ErrorKind::InvalidData, "short H2 frame header")),
+            || {
+                Error::Io(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "short H2 frame header",
+                ))
+            },
         )?;
         self.pos += FRAME_HEADER_LEN;
         if hdr.length > CLIENT_H2_MAX_FRAME.max(DEFAULT_MAX_FRAME_SIZE) * 4 {
@@ -529,15 +536,12 @@ impl H2ClientConn {
                         hbuf.extend_from_slice(&cp);
                         end_headers = (ch.flags & FLAG_END_HEADERS) != 0;
                     }
-                    let decoded = self
-                        .decoder
-                        .decode(&hbuf, 64 * 1024, 256)
-                        .map_err(|_| {
-                            Error::Io(io::Error::new(
-                                io::ErrorKind::InvalidData,
-                                "HTTP/2 HPACK response decode failed",
-                            ))
-                        })?;
+                    let decoded = self.decoder.decode(&hbuf, 64 * 1024, 256).map_err(|_| {
+                        Error::Io(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "HTTP/2 HPACK response decode failed",
+                        ))
+                    })?;
                     if !got_final_headers {
                         let mut st = None;
                         let mut hdrs = HeaderMap::with_capacity(decoded.len());
@@ -748,7 +752,11 @@ impl H2ClientConn {
     }
 
     /// Reads the next `DATA` payload chunk on an open HTTP/2 stream (`Ok(None)` on `END_STREAM`).
-    pub async fn read_stream_data(&mut self, sid: u32, deadline: Instant) -> Result<Option<Vec<u8>>> {
+    pub async fn read_stream_data(
+        &mut self,
+        sid: u32,
+        deadline: Instant,
+    ) -> Result<Option<Vec<u8>>> {
         loop {
             let (hdr, payload) = self.read_frame(deadline).await?;
             match hdr.frame_type {
@@ -899,13 +907,8 @@ struct H2OpenRequest {
 
 enum H2MuxCmd {
     OpenRequest(Box<H2OpenRequest>),
-    WindowAck {
-        sid: u32,
-        bytes: u32,
-    },
-    CancelStream {
-        sid: u32,
-    },
+    WindowAck { sid: u32, bytes: u32 },
+    CancelStream { sid: u32 },
 }
 
 struct H2MuxShared {
@@ -1032,7 +1035,10 @@ impl H2MuxClient {
                     });
                 }
                 H2StreamEvent::Error(msg) => {
-                    return Err(Error::Io(io::Error::new(io::ErrorKind::ConnectionReset, msg)));
+                    return Err(Error::Io(io::Error::new(
+                        io::ErrorKind::ConnectionReset,
+                        msg,
+                    )));
                 }
                 H2StreamEvent::End => {
                     return Err(Error::Io(io::Error::new(
@@ -1200,7 +1206,10 @@ impl H2StreamHandle {
                 }
                 H2StreamEvent::Error(msg) => {
                     self.finished = true;
-                    return Err(Error::Io(io::Error::new(io::ErrorKind::ConnectionReset, msg)));
+                    return Err(Error::Io(io::Error::new(
+                        io::ErrorKind::ConnectionReset,
+                        msg,
+                    )));
                 }
                 H2StreamEvent::Opened(_) | H2StreamEvent::Headers { .. } => {}
             }
@@ -1257,11 +1266,7 @@ struct H2MuxDriver {
 }
 
 impl H2MuxDriver {
-    fn new(
-        conn: H2ClientConn,
-        cmd_rx: AsyncReceiver<H2MuxCmd>,
-        shared: Arc<H2MuxShared>,
-    ) -> Self {
+    fn new(conn: H2ClientConn, cmd_rx: AsyncReceiver<H2MuxCmd>, shared: Arc<H2MuxShared>) -> Self {
         Self {
             stream: conn.stream,
             in_buf: conn.buf,
@@ -1421,15 +1426,12 @@ impl H2MuxDriver {
     }
 
     fn dispatch_header_block(&mut self, sid: u32, end_stream: bool, hbuf: &[u8]) -> Result<()> {
-        let decoded = self
-            .decoder
-            .decode(hbuf, 64 * 1024, 256)
-            .map_err(|_| {
-                Error::Io(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "HTTP/2 HPACK response decode failed",
-                ))
-            })?;
+        let decoded = self.decoder.decode(hbuf, 64 * 1024, 256).map_err(|_| {
+            Error::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "HTTP/2 HPACK response decode failed",
+            ))
+        })?;
 
         let Some(st) = self.streams.get_mut(&sid) else {
             return Ok(());
@@ -1507,7 +1509,10 @@ impl H2MuxDriver {
             }
             let hdr = FrameHeader::parse(&self.in_buf[self.in_pos..self.in_pos + FRAME_HEADER_LEN])
                 .ok_or_else(|| {
-                    Error::Io(io::Error::new(io::ErrorKind::InvalidData, "short H2 header"))
+                    Error::Io(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "short H2 header",
+                    ))
                 })?;
             if hdr.length > CLIENT_H2_MAX_FRAME.max(DEFAULT_MAX_FRAME_SIZE) * 4 {
                 return Err(Error::Io(io::Error::new(
@@ -1773,8 +1778,8 @@ impl H2MuxDriver {
                                     .min(max_frame as i64)
                                     as usize;
                                 let take = rem.min(avail);
-                                let is_last =
-                                    st.body_stream.is_none() && st.send_pos + take == st.send_buf.len();
+                                let is_last = st.body_stream.is_none()
+                                    && st.send_pos + take == st.send_buf.len();
                                 write_data_frame(
                                     sid,
                                     &st.send_buf[st.send_pos..st.send_pos + take],

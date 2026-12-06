@@ -60,11 +60,7 @@ impl AsyncTlsStream {
         })
     }
 
-    fn flush_pending_wire(
-        &mut self,
-        cx: &mut Context<'_>,
-        deadline: Instant,
-    ) -> Poll<Result<()>> {
+    fn flush_pending_wire(&mut self, cx: &mut Context<'_>, deadline: Instant) -> Poll<Result<()>> {
         while self.wire_pos < self.wire_out.len() {
             match self
                 .sock
@@ -123,13 +119,14 @@ impl AsyncTlsStream {
                 self.eof = true;
                 return Poll::Ready(Ok(0));
             }
-            let status = match self
-                .tls
-                .feed_encrypted(&cipher[..n], &mut self.plain_buf, &mut self.wire_out)
-            {
-                Ok(s) => s,
-                Err(e) => return Poll::Ready(Err(Error::Tls(e))),
-            };
+            let status =
+                match self
+                    .tls
+                    .feed_encrypted(&cipher[..n], &mut self.plain_buf, &mut self.wire_out)
+                {
+                    Ok(s) => s,
+                    Err(e) => return Poll::Ready(Err(Error::Tls(e))),
+                };
             if status == TlsReadResult::PeerCloseNotify {
                 self.eof = true;
             }

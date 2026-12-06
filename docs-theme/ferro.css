@@ -1,0 +1,269 @@
+/* ferro-http custom mdBook theme
+ * Aligns mdBook Guide with site/ warm industrial charcoal (dark) and warm editorial off-white (light).
+ */
+
+:root {
+  --ferro-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Helvetica, Arial, sans-serif;
+  --ferro-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Dark mdBook themes -> warm industrial charcoal (#252423) */
+html.coal,
+html.navy,
+html.ayu {
+  --bg: #252423;
+  --fg: #F6F4F2;
+  --sidebar-bg: #1E1D1C;
+  --sidebar-fg: #B4B1AF;
+  --sidebar-non-existant: #8A8683;
+  --sidebar-active: #FF6A1F;
+  --sidebar-spacer: rgba(246, 244, 242, 0.11);
+  --scrollbar: rgba(246, 244, 242, 0.22);
+  --icons: #8A8683;
+  --icons-hover: #F6F4F2;
+  --links: #FF6A1F;
+  --inline-code-color: #F6F4F2;
+  --theme-popup-bg: #302E2D;
+  --theme-popup-border: rgba(246, 244, 242, 0.16);
+  --theme-hover: #3A3836;
+  --quote-bg: #302E2D;
+  --quote-border: #FF6A1F;
+  --warning-border: #FF6A1F;
+  --table-border-color: rgba(246, 244, 242, 0.11);
+  --table-header-bg: #302E2D;
+  --table-alternate-bg: rgba(246, 244, 242, 0.025);
+  --searchbar-border-color: rgba(246, 244, 242, 0.15);
+  --searchbar-bg: #1C1B1A;
+  --searchbar-fg: #F6F4F2;
+  --searchbar-shadow-color: transparent;
+  --searchresults-header-fg: #B4B1AF;
+  --searchresults-border-color: rgba(246, 244, 242, 0.11);
+  --searchresults-li-bg: #302E2D;
+  --search-mark-bg: rgba(255, 106, 31, 0.28);
+  --ferro-code-bg: #1C1B1A;
+  --ferro-surface-1: #302E2D;
+  --ferro-surface-2: #3A3836;
+  --ferro-ink-2: #B4B1AF;
+  --ferro-border-strong: rgba(246, 244, 242, 0.20);
+}
+
+/* Light mdBook themes -> warm editorial off-white (#F3F3F3) */
+html.light,
+html.rust {
+  --bg: #F3F3F3;
+  --fg: #111111;
+  --sidebar-bg: #E9E9E8;
+  --sidebar-fg: #4A4846;
+  --sidebar-non-existant: #6E6B68;
+  --sidebar-active: #D94E0A;
+  --sidebar-spacer: rgba(17, 17, 17, 0.11);
+  --scrollbar: rgba(17, 17, 17, 0.22);
+  --icons: #6E6B68;
+  --icons-hover: #111111;
+  --links: #D94E0A;
+  --inline-code-color: #111111;
+  --theme-popup-bg: #E9E9E8;
+  --theme-popup-border: rgba(17, 17, 17, 0.16);
+  --theme-hover: #DFDFDD;
+  --quote-bg: #E9E9E8;
+  --quote-border: #D94E0A;
+  --warning-border: #D94E0A;
+  --table-border-color: rgba(17, 17, 17, 0.11);
+  --table-header-bg: #E9E9E8;
+  --table-alternate-bg: rgba(17, 17, 17, 0.025);
+  --searchbar-border-color: rgba(17, 17, 17, 0.15);
+  --searchbar-bg: #EAE9E7;
+  --searchbar-fg: #111111;
+  --searchbar-shadow-color: transparent;
+  --searchresults-header-fg: #4A4846;
+  --searchresults-border-color: rgba(17, 17, 17, 0.11);
+  --searchresults-li-bg: #E9E9E8;
+  --search-mark-bg: rgba(217, 78, 10, 0.20);
+  --ferro-code-bg: #EAE9E7;
+  --ferro-surface-1: #E9E9E8;
+  --ferro-surface-2: #DFDFDD;
+  --ferro-ink-2: #4A4846;
+  --ferro-border-strong: rgba(17, 17, 17, 0.20);
+}
+
+html,
+body {
+  font-family: var(--ferro-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+code,
+pre,
+.hljs,
+.ace_editor {
+  font-family: var(--ferro-mono) !important;
+}
+
+/* Comfortable reading measure */
+.content main {
+  max-width: 760px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-bottom: 4rem;
+}
+
+.content main p,
+.content main li {
+  max-width: 65ch;
+  line-height: 1.65;
+}
+
+/* Refined heading scale & tight display tracking */
+.content main h1,
+.content main h2,
+.content main h3,
+.content main h4 {
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.content main h1 {
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  margin-top: 1.2em;
+  padding-bottom: 0.35em;
+  border-bottom: 1px solid var(--table-border-color);
+}
+
+.content main h2 {
+  letter-spacing: -0.022em;
+  line-height: 1.22;
+  margin-top: 2em;
+}
+
+.content main h3 {
+  letter-spacing: -0.015em;
+  margin-top: 1.6em;
+}
+
+/* Menu bar & sidebar hairline craft */
+#menu-bar {
+  border-bottom: 1px solid var(--table-border-color);
+  box-shadow: none !important;
+}
+
+.menu-title {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.sidebar {
+  border-right: 1px solid var(--table-border-color);
+}
+
+.chapter li.chapter-item a.active {
+  color: var(--sidebar-active);
+  font-weight: 600;
+}
+
+/* Recessed code wells & inline code */
+.content main pre {
+  margin: 1.25em 0;
+}
+
+.content main pre > code {
+  background: var(--ferro-code-bg) !important;
+  border: 1px solid var(--table-border-color);
+  border-radius: 6px;
+  padding: 14px 16px;
+  font-size: 0.86em;
+  line-height: 1.58;
+  box-shadow: none !important;
+}
+
+.content main :not(pre) > code {
+  background: var(--ferro-surface-1);
+  border: 1px solid var(--table-border-color);
+  border-radius: 4px;
+  padding: 0.12em 0.38em;
+  font-size: 0.87em;
+}
+
+/* Tables with tabular figures and alpha borders */
+.content main table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  margin: 1.4em 0;
+  border: 1px solid var(--table-border-color);
+}
+
+.content main table th,
+.content main table td {
+  border: 1px solid var(--table-border-color);
+  padding: 8px 12px;
+}
+
+.content main table thead th {
+  font-family: var(--ferro-mono);
+  font-size: 0.78em;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+/* Blockquotes */
+.content main blockquote {
+  background: var(--quote-bg);
+  border: 1px solid var(--table-border-color);
+  border-left: 3px solid var(--quote-border);
+  border-radius: 0 6px 6px 0;
+  padding: 0.85em 1.1em;
+  margin: 1.3em 0;
+}
+
+/* Theme popup without heavy shadows in dark mode */
+.theme-popup {
+  border-radius: 6px;
+  box-shadow: none !important;
+}
+
+/* Focus rings */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--links) !important;
+  outline-offset: 2px;
+}
+
+/* Injected site navigation links in mdBook top bar */
+.ferro-top-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-right: 12px;
+  vertical-align: middle;
+}
+
+.ferro-top-link {
+  font-family: var(--ferro-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--icons) !important;
+  text-decoration: none !important;
+  padding: 4px 2px;
+  transition: color 120ms ease;
+}
+
+.ferro-top-link:hover {
+  color: var(--links) !important;
+}
+
+@media (max-width: 540px) {
+  .ferro-top-links {
+    gap: 10px;
+    margin-right: 6px;
+  }
+
+  .ferro-top-link {
+    font-size: 10.5px;
+  }
+}

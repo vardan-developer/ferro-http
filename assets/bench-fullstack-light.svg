@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="668" viewBox="0 0 1120 668" role="img" aria-label="12-vCPU Full-Stack Production Benchmark Highlights">
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="668" viewBox="0 0 1120 668" role="img" aria-label="Self-run 12-vCPU Full-Stack Benchmark Highlights">
   <rect width="1120" height="668" rx="16" fill="#F3F3F3"/>
-  <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#111111">12-vCPU Full-Stack Production Benchmarks (<tspan fill="#E8550C">#1 in 9 of 12 Workloads</tspan>)</text>
-  <text x="1096" y="34" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#52504E">Also #1: Plain H1 816k · HTTPS JSON 491k · SSE 9.10M ev/s · H3 63.5k</text>
+  <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#111111">Self-Run 12-vCPU Full-Stack Benchmarks (<tspan fill="#E8550C">#1 in 8 of 11 Contested</tspan>)</text>
+  <text x="1096" y="34" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#52504E">Also #1: Plain H1 816k · HTTPS JSON 491k · SSE 9.10M/s · H3 63.5k (solo)</text>
   <g transform="translate(20,56)">
   <rect width="534" height="280" rx="12" fill="#E9E9E8" stroke="rgba(17,17,17,0.11)" stroke-width="1"/>
   <text x="18" y="28" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#111111">HTTPS TLS 1.3 HTTP/2 Multiplexed</text>
@@ -139,6 +139,6 @@
   <text x="516" y="251.9" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">2.85 GB/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> 956MB</tspan></text>
 </g>
   <text x="24" y="652" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#6E6B68">GCP n2-custom-12 (Intel Ice Lake, Linux 7.3.3, OpenSSL 3.5.9) · Strict taskset: cores 0-2 servers vs cores 3-5 loadgen</text>
-  <text x="1096" y="652" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#6E6B68">0 errors · 1.68 MB binary · 0 crates</text>
+  <text x="1096" y="652" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#6E6B68">n=1 × 8s · 0 errors · 0 Cargo crates (dlopen TLS/z)</text>
   <rect x="0.5" y="0.5" width="1119" height="667" rx="16" fill="none" stroke="rgba(17,17,17,0.20)" stroke-width="1"/>
 </svg>

@@ -1,8 +1,8 @@
 pub mod grpc;
-pub mod h2;
-pub mod h3;
-pub mod http1;
-pub mod proxy_protocol;
+pub(crate) mod h2;
+pub(crate) mod h3;
+pub(crate) mod http1;
+pub(crate) mod proxy_protocol;
 pub mod ws;
 
 use crate::http::{
@@ -36,9 +36,17 @@ pub enum HeadDecode {
 }
 
 pub enum BodyDecode {
-    NeedMore { consumed: usize },
-    Complete { consumed: usize, trailers: HeaderMap },
-    Error { status: StatusCode, close: bool },
+    NeedMore {
+        consumed: usize,
+    },
+    Complete {
+        consumed: usize,
+        trailers: HeaderMap,
+    },
+    Error {
+        status: StatusCode,
+        close: bool,
+    },
 }
 
 pub enum ResponsePayload {
@@ -106,5 +114,10 @@ pub trait ProtocolCodec: Send {
 
     fn encode_stream_end(&self, chunked: bool, trailers: Option<&HeaderMap>, out: &mut Vec<u8>);
 
-    fn build_request(&self, head: RequestHead, body: Vec<u8>, trailers: HeaderMap) -> Option<Request>;
+    fn build_request(
+        &self,
+        head: RequestHead,
+        body: Vec<u8>,
+        trailers: HeaderMap,
+    ) -> Option<Request>;
 }

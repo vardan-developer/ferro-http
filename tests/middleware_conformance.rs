@@ -9,14 +9,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ferro_http::protocol::h3::frame::{write_h3_frame, H3_FRAME_HEADERS};
-use ferro_http::protocol::h3::qpack::{
+use ferro_http::__internal::protocol::h3::frame::{write_h3_frame, H3_FRAME_HEADERS};
+use ferro_http::__internal::protocol::h3::qpack::{
     decode_qpack_block_with_table, encode_qpack_duplicate, encode_qpack_field,
     encode_qpack_indexed_dynamic, encode_qpack_indexed_post_base, encode_qpack_insert_literal,
     encode_qpack_insert_name_ref, encode_qpack_prefix, encode_qpack_section_ack,
     encode_qpack_set_capacity, QpackDynamicTable, QpackError,
 };
-use ferro_http::protocol::ws::frame::{
+use ferro_http::__internal::protocol::ws::frame::{
     encode_client_frame, WsDecodeResult, WsDecoder, WsEvent, OP_BINARY, OP_CLOSE, OP_TEXT,
 };
 use ferro_http::{
@@ -212,10 +212,14 @@ impl BodySink for HashSink {
 #[test]
 fn phase8_sendfile_send_zc_and_kqueue_batching() {
     let dir = TempDir::new("ferro-p8-sendfile");
-    let big_file: Vec<u8> = (0..(512 * 1024)).map(|i| ((i * 31 + 7) & 0xFF) as u8).collect();
+    let big_file: Vec<u8> = (0..(512 * 1024))
+        .map(|i| ((i * 31 + 7) & 0xFF) as u8)
+        .collect();
     fs::write(dir.path().join("payload.bin"), &big_file).unwrap();
 
-    let big_dynamic: Vec<u8> = (0..(128 * 1024)).map(|i| ((i * 17 + 3) & 0xFF) as u8).collect();
+    let big_dynamic: Vec<u8> = (0..(128 * 1024))
+        .map(|i| ((i * 17 + 3) & 0xFF) as u8)
+        .collect();
 
     for backend in backends_to_test() {
         let mut cfg = ServerConfig {
@@ -411,7 +415,9 @@ fn phase8_http3_multiworker_body_sink_reload_tls_and_dynamic_qpack() {
     assert_eq!(handle.http3_workers(), 2);
 
     // 1. Live HTTP/3 BodySink streaming upload (192 KiB > 32 KiB default max_body_bytes!).
-    let upload_data: Vec<u8> = (0..(192 * 1024)).map(|i| ((i * 13 + 5) & 0xFF) as u8).collect();
+    let upload_data: Vec<u8> = (0..(192 * 1024))
+        .map(|i| ((i * 13 + 5) & 0xFF) as u8)
+        .collect();
     let expected_xor = upload_data.iter().fold(0u8, |acc, &b| acc ^ b);
 
     let mut h3c = H3Client::connect(
@@ -440,7 +446,12 @@ fn phase8_http3_multiworker_body_sink_reload_tls_and_dynamic_qpack() {
 
     // 2. Live HTTP/3 BodySink early rejection mid-stream.
     let (st, _hdrs, body) = h3c
-        .request_sync(&Method::Post, "/h3-upload", &HeaderMap::new(), b"hello REJECT world")
+        .request_sync(
+            &Method::Post,
+            "/h3-upload",
+            &HeaderMap::new(),
+            b"hello REJECT world",
+        )
         .unwrap();
     assert_eq!(st, StatusCode::BAD_REQUEST);
     assert_eq!(body, b"rejected-chunk");
@@ -525,12 +536,12 @@ fn phase8_outbound_h2_pooled_h3_streaming_uploads_and_proxy_pool() {
 
         let mut tls_app = App::with_config(tls_cfg);
         tls_app
-            .get("/proto", |req| {
-                Response::ok().text(req.version().as_str())
-            })
+            .get("/proto", |req| Response::ok().text(req.version().as_str()))
             .unwrap();
         tls_app
-            .post("/echo", |req| Response::ok().bytes(req.body_bytes().to_vec()))
+            .post("/echo", |req| {
+                Response::ok().bytes(req.body_bytes().to_vec())
+            })
             .unwrap();
         tls_app
             .post_stream("/stream-up", 512 * 1024, |_req| {
@@ -556,7 +567,9 @@ fn phase8_outbound_h2_pooled_h3_streaming_uploads_and_proxy_pool() {
             .get("/proto", |req| Response::ok().text(req.version().as_str()))
             .unwrap();
         plain_app
-            .post("/echo", |req| Response::ok().bytes(req.body_bytes().to_vec()))
+            .post("/echo", |req| {
+                Response::ok().bytes(req.body_bytes().to_vec())
+            })
             .unwrap();
         plain_app
             .post_stream("/stream-up", 512 * 1024, |_req| {
@@ -671,7 +684,9 @@ fn phase8_outbound_h2_pooled_h3_streaming_uploads_and_proxy_pool() {
             ..ServerConfig::default()
         };
         let mut up1_app = App::with_config(up1_cfg);
-        up1_app.get("/id", |_| Response::ok().text("backend-1")).unwrap();
+        up1_app
+            .get("/id", |_| Response::ok().text("backend-1"))
+            .unwrap();
         let up1_handle = up1_app.start_background().unwrap();
         let up1_addr = up1_handle.addr();
 
@@ -681,7 +696,9 @@ fn phase8_outbound_h2_pooled_h3_streaming_uploads_and_proxy_pool() {
             ..ServerConfig::default()
         };
         let mut up2_app = App::with_config(up2_cfg);
-        up2_app.get("/id", |_| Response::ok().text("backend-2")).unwrap();
+        up2_app
+            .get("/id", |_| Response::ok().text("backend-2"))
+            .unwrap();
         let up2_handle = up2_app.start_background().unwrap();
         let up2_addr = up2_handle.addr();
 
@@ -691,11 +708,9 @@ fn phase8_outbound_h2_pooled_h3_streaming_uploads_and_proxy_pool() {
             ..ServerConfig::default()
         };
         let mut px_app = App::with_config(px_cfg);
-        let pool_proxy = ReverseProxy::pool([
-            format!("http://{up1_addr}"),
-            format!("http://{up2_addr}"),
-        ])
-        .unhealthy_cooldown(Duration::from_secs(5));
+        let pool_proxy =
+            ReverseProxy::pool([format!("http://{up1_addr}"), format!("http://{up2_addr}")])
+                .unhealthy_cooldown(Duration::from_secs(5));
         px_app.proxy_handler("/", pool_proxy).unwrap();
         let px_handle = px_app.start_background().unwrap();
         let px_addr = px_handle.addr();
@@ -816,14 +831,17 @@ fn phase8_rfc8441_h2_websockets_and_structured_logger() {
         app.use_middleware(StructuredLogger::with_sink(move |line| {
             logs_sink.lock().unwrap().push(line);
         }));
-        app.get("/sync", |_| Response::ok().text("sync-ok")).unwrap();
+        app.get("/sync", |_| Response::ok().text("sync-ok"))
+            .unwrap();
         app.get_async("/async", |_| async {
             sleep(Duration::from_millis(2)).await;
             Response::created().text("async-ok")
         })
         .unwrap();
         app.ws("/ws", move |_req, protos| {
-            let mut acc = WsAccept::new(H2EchoWsHandler { hub: hub_ws.clone() });
+            let mut acc = WsAccept::new(H2EchoWsHandler {
+                hub: hub_ws.clone(),
+            });
             if let Some(p) = protos.first() {
                 acc = acc.subprotocol(p.clone());
             }

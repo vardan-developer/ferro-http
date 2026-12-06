@@ -29,8 +29,14 @@ pub enum WsDecodeResult {
     NeedMore,
     /// Non-final data fragment was buffered; advance input by `usize` and continue decoding.
     FragmentConsumed(usize),
-    Event { event: WsEvent, consumed: usize },
-    ProtocolError { close_code: u16, reason: &'static str },
+    Event {
+        event: WsEvent,
+        consumed: usize,
+    },
+    ProtocolError {
+        close_code: u16,
+        reason: &'static str,
+    },
 }
 
 /// Validates RFC 6455 §7.4.1 / §7.4.2 wire close codes.
@@ -282,7 +288,8 @@ fn finish_data_message(
     consumed: usize,
 ) -> WsDecodeResult {
     if compressed {
-        let Some(inflated) = crate::handlers::inflate_ws_payload(&payload, max_message_bytes) else {
+        let Some(inflated) = crate::handlers::inflate_ws_payload(&payload, max_message_bytes)
+        else {
             return WsDecodeResult::ProtocolError {
                 close_code: CLOSE_INVALID_PAYLOAD,
                 reason: "invalid permessage-deflate payload",

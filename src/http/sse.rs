@@ -59,7 +59,11 @@ impl SseEvent {
                 out.extend_from_slice(line.as_bytes());
                 out.push(b'\n');
             }
-            if self.data.is_empty() && self.event.is_none() && self.id.is_none() && self.retry.is_none() {
+            if self.data.is_empty()
+                && self.event.is_none()
+                && self.id.is_none()
+                && self.retry.is_none()
+            {
                 out.push(b'\n');
                 return out;
             }

@@ -3,9 +3,21 @@
 //! DTOs, Kubernetes `HealthPlugin`, `CsrfProtection`, lifecycle hooks, and cooperative
 //! background tasks.
 //!
-//! Run with:
+//! Run:
 //! ```bash
 //! cargo run --example plugin_service
+//! ```
+//!
+//! Try it:
+//! ```bash
+//! curl -s http://127.0.0.1:8080/healthz
+//! curl -s http://127.0.0.1:8080/readyz
+//! curl -s http://127.0.0.1:8080/api/v1/items -H 'Authorization: Bearer dev-secret-token'
+//! curl -s -X POST http://127.0.0.1:8080/api/v1/items \
+//!   -H 'Authorization: Bearer dev-secret-token' \
+//!   -H 'Content-Type: application/json' \
+//!   -d '{"title":"Demo item","tags":["rust"]}'
+//! curl -s http://127.0.0.1:8080/metrics
 //! ```
 
 use std::collections::HashMap;

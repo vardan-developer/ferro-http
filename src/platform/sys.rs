@@ -405,13 +405,8 @@ const _: () = assert!(size_of::<signalfd_siginfo>() == 128);
 
 extern "C" {
     pub fn socket(domain: i32, ty: i32, protocol: i32) -> i32;
-    pub fn setsockopt(
-        fd: i32,
-        level: i32,
-        optname: i32,
-        optval: *const c_void,
-        optlen: u32,
-    ) -> i32;
+    pub fn setsockopt(fd: i32, level: i32, optname: i32, optval: *const c_void, optlen: u32)
+        -> i32;
     pub fn getsockopt(
         fd: i32,
         level: i32,
@@ -657,13 +652,8 @@ impl WakeFd {
         {
             let mut buf = [0u8; 64];
             loop {
-                let n = unsafe {
-                    read(
-                        self.read_fd.as_raw_fd(),
-                        buf.as_mut_ptr().cast(),
-                        buf.len(),
-                    )
-                };
+                let n =
+                    unsafe { read(self.read_fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
                 if n > 0 {
                     continue;
                 }
@@ -921,9 +911,8 @@ pub fn adopt_inherited_listener(raw_fd: RawFd) -> io::Result<(OwnedFd, SocketAdd
     if unsafe { getsockname(raw_fd, &mut storage, &mut len) } != 0 {
         return Err(last_os_error());
     }
-    let bound_addr = decode_sockaddr(&storage).unwrap_or_else(|| {
-        SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0)
-    });
+    let bound_addr = decode_sockaddr(&storage)
+        .unwrap_or_else(|| SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0));
     // SAFETY: Caller transfers ownership of the valid open listening descriptor `raw_fd`.
     let fd = unsafe { OwnedFd::from_raw_fd(raw_fd) };
     Ok((fd, bound_addr))
@@ -1018,8 +1007,9 @@ fn create_listener_inner(
     if unsafe { getsockname(fd.as_raw_fd(), &mut storage, &mut len) } != 0 {
         return Err(last_os_error());
     }
-    let bound_addr = decode_sockaddr(&storage)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "unknown bound address family"))?;
+    let bound_addr = decode_sockaddr(&storage).ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidData, "unknown bound address family")
+    })?;
 
     Ok((fd, bound_addr))
 }
@@ -1039,7 +1029,14 @@ pub fn create_unix_listener(path: &Path, backlog: i32) -> io::Result<OwnedFd> {
         }
     }
     let fd = new_nonblocking_socket(AF_UNIX)?;
-    if unsafe { bind(fd.as_raw_fd(), (&sun as *const sockaddr_un).cast(), addr_len) } != 0 {
+    if unsafe {
+        bind(
+            fd.as_raw_fd(),
+            (&sun as *const sockaddr_un).cast(),
+            addr_len,
+        )
+    } != 0
+    {
         return Err(last_os_error());
     }
     if unsafe { listen(fd.as_raw_fd(), backlog) } != 0 {
@@ -1122,7 +1119,13 @@ pub fn connect_tcp_nonblocking(addr: SocketAddr) -> io::Result<(OwnedFd, bool)> 
 pub fn connect_unix_nonblocking(path: &Path) -> io::Result<(OwnedFd, bool)> {
     let (sun, addr_len) = make_sockaddr_un(path)?;
     let fd = new_nonblocking_socket(AF_UNIX)?;
-    let rc = unsafe { connect(fd.as_raw_fd(), (&sun as *const sockaddr_un).cast(), addr_len) };
+    let rc = unsafe {
+        connect(
+            fd.as_raw_fd(),
+            (&sun as *const sockaddr_un).cast(),
+            addr_len,
+        )
+    };
     if rc == 0 {
         return Ok((fd, true));
     }

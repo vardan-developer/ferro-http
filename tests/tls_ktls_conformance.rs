@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ferro_http::protocol::proxy_protocol::{encode_proxy_v1, encode_proxy_v2};
+use ferro_http::__internal::protocol::proxy_protocol::{encode_proxy_v1, encode_proxy_v2};
 use ferro_http::{
     async_channel, block_on, ktls_tx_activations, parse_traceparent, quic_is_available,
     sign_hs256_jwt, sleep, spawn, App, Backend, BasicAuth, BasicUser, BearerAuth, BearerToken,
@@ -676,8 +676,7 @@ fn start_test_forward_proxy(
                         let mut lines = head_str.lines();
                         let req_line = lines.next().unwrap_or("");
                         let auth_ok = lines.any(|l| {
-                            l.to_ascii_lowercase()
-                                .starts_with("proxy-authorization:")
+                            l.to_ascii_lowercase().starts_with("proxy-authorization:")
                                 && l.split_once(':')
                                     .is_some_and(|(_, v)| v.trim() == expected_proxy_auth)
                         });
@@ -700,14 +699,17 @@ fn start_test_forward_proxy(
                                 );
                                 return;
                             };
-                            let _ = client.write_all(
-                                b"HTTP/1.1 200 Connection Established\r\n\r\n",
-                            );
+                            let _ =
+                                client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n");
                             if !tail.is_empty() {
                                 let _ = upstream.write_all(&tail);
                             }
-                            let Ok(mut c_rd) = client.try_clone() else { return };
-                            let Ok(mut u_wr) = upstream.try_clone() else { return };
+                            let Ok(mut c_rd) = client.try_clone() else {
+                                return;
+                            };
+                            let Ok(mut u_wr) = upstream.try_clone() else {
+                                return;
+                            };
                             let t = thread::spawn(move || {
                                 let _ = std::io::copy(&mut c_rd, &mut u_wr);
                                 let _ = u_wr.shutdown(std::net::Shutdown::Write);
@@ -1136,7 +1138,10 @@ fn phase9_4_proxy_protocol_trace_auth_qpack_dynamic_and_systemd_fd() {
         let incoming_pid = "00f067aa0ba902b7";
         let t2 = client
             .get(format!("http://127.0.0.1:{trace_port}/trace"))
-            .header("traceparent", format!("00-{incoming_tid}-{incoming_pid}-01"))
+            .header(
+                "traceparent",
+                format!("00-{incoming_tid}-{incoming_pid}-01"),
+            )
             .header("tracestate", "vendor=abc")
             .send()
             .await

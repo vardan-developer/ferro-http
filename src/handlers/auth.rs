@@ -465,6 +465,7 @@ pub(crate) mod crypto_ffi {
         b"libcrypto.dylib\0",
     ];
 
+    #[cfg(feature = "acme")]
     const BIO_CTRL_INFO: c_int = 3;
 
     extern "C" {
@@ -473,12 +474,20 @@ pub(crate) mod crypto_ffi {
     }
 
     type BioNewMemBufFn = unsafe extern "C" fn(*const c_void, c_int) -> *mut c_void;
+    #[cfg(feature = "acme")]
     type BioSMemFn = unsafe extern "C" fn() -> *const c_void;
+    #[cfg(feature = "acme")]
     type BioNewFn = unsafe extern "C" fn(*const c_void) -> *mut c_void;
     type BioFreeFn = unsafe extern "C" fn(*mut c_void) -> c_int;
+    #[cfg(feature = "acme")]
     type BioCtrlFn = unsafe extern "C" fn(*mut c_void, c_int, c_long, *mut c_void) -> c_long;
-    type PemReadBioKeyFn =
-        unsafe extern "C" fn(*mut c_void, *mut *mut c_void, *const c_void, *mut c_void) -> *mut c_void;
+    type PemReadBioKeyFn = unsafe extern "C" fn(
+        *mut c_void,
+        *mut *mut c_void,
+        *const c_void,
+        *mut c_void,
+    ) -> *mut c_void;
+    #[cfg(feature = "acme")]
     type PemWriteBioPrivFn = unsafe extern "C" fn(
         *mut c_void,
         *const c_void,
@@ -488,14 +497,20 @@ pub(crate) mod crypto_ffi {
         *const c_void,
         *mut c_void,
     ) -> c_int;
-    type D2iPubkeyFn = unsafe extern "C" fn(*mut *mut c_void, *mut *const u8, c_long) -> *mut c_void;
+    type D2iPubkeyFn =
+        unsafe extern "C" fn(*mut *mut c_void, *mut *const u8, c_long) -> *mut c_void;
     type I2dPubkeyFn = unsafe extern "C" fn(*const c_void, *mut *mut u8) -> c_int;
     type EvpPkeyFreeFn = unsafe extern "C" fn(*mut c_void);
+    #[cfg(feature = "acme")]
     type EvpPkeyCtxNewFromNameFn =
         unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> *mut c_void;
+    #[cfg(feature = "acme")]
     type EvpPkeyCtxFreeFn = unsafe extern "C" fn(*mut c_void);
+    #[cfg(feature = "acme")]
     type EvpPkeyKeygenInitFn = unsafe extern "C" fn(*mut c_void) -> c_int;
+    #[cfg(feature = "acme")]
     type EvpPkeyCtxSetGroupNameFn = unsafe extern "C" fn(*mut c_void, *const c_char) -> c_int;
+    #[cfg(feature = "acme")]
     type EvpPkeyKeygenFn = unsafe extern "C" fn(*mut c_void, *mut *mut c_void) -> c_int;
     type EvpMdCtxNewFn = unsafe extern "C" fn() -> *mut c_void;
     type EvpMdCtxFreeFn = unsafe extern "C" fn(*mut c_void);
@@ -513,20 +528,29 @@ pub(crate) mod crypto_ffi {
 
     struct CryptoApi {
         bio_new_mem_buf: BioNewMemBufFn,
+        #[cfg(feature = "acme")]
         bio_s_mem: BioSMemFn,
+        #[cfg(feature = "acme")]
         bio_new: BioNewFn,
         bio_free: BioFreeFn,
+        #[cfg(feature = "acme")]
         bio_ctrl: BioCtrlFn,
         pem_read_bio_pubkey: PemReadBioKeyFn,
         pem_read_bio_privkey: PemReadBioKeyFn,
+        #[cfg(feature = "acme")]
         pem_write_bio_privkey: PemWriteBioPrivFn,
         d2i_pubkey: D2iPubkeyFn,
         i2d_pubkey: I2dPubkeyFn,
         evp_pkey_free: EvpPkeyFreeFn,
+        #[cfg(feature = "acme")]
         evp_pkey_ctx_new_from_name: Option<EvpPkeyCtxNewFromNameFn>,
+        #[cfg(feature = "acme")]
         evp_pkey_ctx_free: Option<EvpPkeyCtxFreeFn>,
+        #[cfg(feature = "acme")]
         evp_pkey_keygen_init: Option<EvpPkeyKeygenInitFn>,
+        #[cfg(feature = "acme")]
         evp_pkey_ctx_set_group_name: Option<EvpPkeyCtxSetGroupNameFn>,
+        #[cfg(feature = "acme")]
         evp_pkey_keygen: Option<EvpPkeyKeygenFn>,
         evp_md_ctx_new: EvpMdCtxNewFn,
         evp_md_ctx_free: EvpMdCtxFreeFn,
@@ -568,20 +592,29 @@ pub(crate) mod crypto_ffi {
                 }
                 Some(CryptoApi {
                     bio_new_mem_buf: sym(h, b"BIO_new_mem_buf\0")?,
+                    #[cfg(feature = "acme")]
                     bio_s_mem: sym(h, b"BIO_s_mem\0")?,
+                    #[cfg(feature = "acme")]
                     bio_new: sym(h, b"BIO_new\0")?,
                     bio_free: sym(h, b"BIO_free\0")?,
+                    #[cfg(feature = "acme")]
                     bio_ctrl: sym(h, b"BIO_ctrl\0")?,
                     pem_read_bio_pubkey: sym(h, b"PEM_read_bio_PUBKEY\0")?,
                     pem_read_bio_privkey: sym(h, b"PEM_read_bio_PrivateKey\0")?,
+                    #[cfg(feature = "acme")]
                     pem_write_bio_privkey: sym(h, b"PEM_write_bio_PrivateKey\0")?,
                     d2i_pubkey: sym(h, b"d2i_PUBKEY\0")?,
                     i2d_pubkey: sym(h, b"i2d_PUBKEY\0")?,
                     evp_pkey_free: sym(h, b"EVP_PKEY_free\0")?,
+                    #[cfg(feature = "acme")]
                     evp_pkey_ctx_new_from_name: sym(h, b"EVP_PKEY_CTX_new_from_name\0"),
+                    #[cfg(feature = "acme")]
                     evp_pkey_ctx_free: sym(h, b"EVP_PKEY_CTX_free\0"),
+                    #[cfg(feature = "acme")]
                     evp_pkey_keygen_init: sym(h, b"EVP_PKEY_keygen_init\0"),
+                    #[cfg(feature = "acme")]
                     evp_pkey_ctx_set_group_name: sym(h, b"EVP_PKEY_CTX_set_group_name\0"),
+                    #[cfg(feature = "acme")]
                     evp_pkey_keygen: sym(h, b"EVP_PKEY_keygen\0"),
                     evp_md_ctx_new: sym(h, b"EVP_MD_CTX_new\0")?,
                     evp_md_ctx_free: sym(h, b"EVP_MD_CTX_free\0")?,
@@ -672,13 +705,14 @@ pub(crate) mod crypto_ffi {
             return Err(Error::Tls("invalid private key PEM length".into()));
         }
         unsafe {
-            let bio =
-                (a.bio_new_mem_buf)(private_key_pem.as_ptr().cast(), private_key_pem.len() as c_int);
+            let bio = (a.bio_new_mem_buf)(
+                private_key_pem.as_ptr().cast(),
+                private_key_pem.len() as c_int,
+            );
             if bio.is_null() {
                 return Err(Error::Tls("BIO_new_mem_buf failed".into()));
             }
-            let pkey =
-                (a.pem_read_bio_privkey)(bio, ptr::null_mut(), ptr::null(), ptr::null_mut());
+            let pkey = (a.pem_read_bio_privkey)(bio, ptr::null_mut(), ptr::null(), ptr::null_mut());
             (a.bio_free)(bio);
             if pkey.is_null() {
                 return Err(Error::Tls("failed to parse private key PEM".into()));
@@ -716,6 +750,7 @@ pub(crate) mod crypto_ffi {
         Ok(sig)
     }
 
+    #[cfg(feature = "acme")]
     pub(crate) struct P256Keypair {
         pub(crate) private_key_pem: String,
         pub(crate) spki_der: Vec<u8>,
@@ -724,6 +759,7 @@ pub(crate) mod crypto_ffi {
     }
 
     /// Generates a fresh EC P-256 keypair via OpenSSL 3 `EVP_PKEY_CTX_new_from_name("EC")`.
+    #[cfg(feature = "acme")]
     pub(crate) fn generate_p256_keypair() -> Result<P256Keypair> {
         let a = api()?;
         let (Some(ctx_new), Some(ctx_free), Some(kg_init), Some(set_group), Some(kg_run)) = (
@@ -808,6 +844,7 @@ pub(crate) mod crypto_ffi {
 
     /// Loads an existing PEM-encoded EC P-256 private key (e.g., persisted ACME account key)
     /// and extracts its SPKI DER + uncompressed public `(x, y)` coordinates.
+    #[cfg(feature = "acme")]
     pub(crate) fn p256_from_private_pem(private_key_pem: &[u8]) -> Result<P256Keypair> {
         let a = api()?;
         if private_key_pem.is_empty() || private_key_pem.len() > c_int::MAX as usize {
@@ -824,8 +861,7 @@ pub(crate) mod crypto_ffi {
             if bio.is_null() {
                 return Err(Error::Tls("BIO_new_mem_buf failed".into()));
             }
-            let pkey =
-                (a.pem_read_bio_privkey)(bio, ptr::null_mut(), ptr::null(), ptr::null_mut());
+            let pkey = (a.pem_read_bio_privkey)(bio, ptr::null_mut(), ptr::null(), ptr::null_mut());
             (a.bio_free)(bio);
             if pkey.is_null() {
                 return Err(Error::Tls("failed to parse P-256 private key PEM".into()));
@@ -839,7 +875,9 @@ pub(crate) mod crypto_ffi {
             };
             (a.evp_pkey_free)(pkey);
             if spki.len() < 65 || spki[spki.len() - 65] != 0x04 {
-                return Err(Error::Tls("private key is not an uncompressed P-256 EC key".into()));
+                return Err(Error::Tls(
+                    "private key is not an uncompressed P-256 EC key".into(),
+                ));
             }
             let pt = &spki[spki.len() - 65..];
             let mut x = [0u8; 32];
@@ -914,7 +952,10 @@ impl BasicAuth {
 
     fn unauthorized(&self) -> Response {
         Response::new(StatusCode::UNAUTHORIZED)
-            .set_header("WWW-Authenticate", format!("Basic realm=\"{}\"", self.realm))
+            .set_header(
+                "WWW-Authenticate",
+                format!("Basic realm=\"{}\"", self.realm),
+            )
             .text("Unauthorized")
     }
 }
@@ -1340,9 +1381,9 @@ impl JwtAuth {
         if let Some(ref want_aud) = self.audience {
             let aud_ok = match claims.get("aud") {
                 Some(JsonValue::String(s)) => s == want_aud,
-                Some(JsonValue::Array(arr)) => arr
-                    .iter()
-                    .any(|v| v.as_str() == Some(want_aud.as_str())),
+                Some(JsonValue::Array(arr)) => {
+                    arr.iter().any(|v| v.as_str() == Some(want_aud.as_str()))
+                }
                 _ => false,
             };
             if !aud_ok {
@@ -1544,7 +1585,8 @@ impl JwtAuth {
         let sig_bytes = base64_decode(sig_b64, true).ok_or("invalid JWT signature base64url")?;
         let signing_input = format!("{hdr_b64}.{payload_b64}");
         let keys = state.read().unwrap_or_else(|e| e.into_inner()).keys.clone();
-        if !Self::verify_with_jwks_list(&keys, want_alg, kid, signing_input.as_bytes(), &sig_bytes) {
+        if !Self::verify_with_jwks_list(&keys, want_alg, kid, signing_input.as_bytes(), &sig_bytes)
+        {
             return Err("invalid JWT signature");
         }
         self.validate_claims(payload_b64)

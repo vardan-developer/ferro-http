@@ -79,7 +79,9 @@ impl RetryPolicy {
         }
         // Lightweight deterministic +/-20% jitter without external RNG dependencies.
         let n = JITTER_SEQ.fetch_add(1, Ordering::Relaxed);
-        let mix = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let mix = n
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         let pct = 80 + ((mix >> 33) % 41); // 80..=120%
         let jittered = (base_ms.saturating_mul(pct)) / 100;
         Duration::from_millis(jittered).min(self.max_backoff)
@@ -121,10 +123,7 @@ impl CookieJar {
     }
 
     pub fn clear(&self) {
-        self.inner
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
     /// Parses all `Set-Cookie` headers from a response for `(req_host, req_path)` and updates the jar.
@@ -342,7 +341,8 @@ fn parse_imf_fixdate(s: &str) -> Option<SystemTime> {
     if days < 0 {
         return Some(UNIX_EPOCH);
     }
-    let total_secs = (days as u64) * 86400 + (hour as u64) * 3600 + (min as u64) * 60 + (sec as u64);
+    let total_secs =
+        (days as u64) * 86400 + (hour as u64) * 3600 + (min as u64) * 60 + (sec as u64);
     Some(UNIX_EPOCH + Duration::from_secs(total_secs))
 }
 
@@ -355,14 +355,11 @@ pub(crate) struct ParsedProxy {
 
 impl ParsedProxy {
     pub(crate) fn parse(raw: &str) -> Result<Self> {
-        let rest = raw
-            .trim()
-            .strip_prefix("http://")
-            .ok_or_else(|| {
-                Error::Config(format!(
-                    "outbound proxy_url must start with http:// (got '{raw}')"
-                ))
-            })?;
+        let rest = raw.trim().strip_prefix("http://").ok_or_else(|| {
+            Error::Config(format!(
+                "outbound proxy_url must start with http:// (got '{raw}')"
+            ))
+        })?;
         let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
         if authority.is_empty() {
             return Err(Error::Config(format!("missing host in proxy_url '{raw}'")));
