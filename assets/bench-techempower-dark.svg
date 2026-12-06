@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="434" viewBox="0 0 1120 434" role="img" aria-label="Official TechEmpower Framework Benchmarks results">
+  <rect width="1120" height="434" rx="16" fill="#252423"/>
+  <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#F6F4F2">Official Unmodified TechEmpower Framework Benchmarks (<tspan font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" fill="#FF6A1F">./tfb</tspan>)</text>
+  <text x="1096" y="34" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#B4B1AF">#1 /json (567.6k) · #1 zero-error /plaintext (3.09M)</text>
+  <g transform="translate(20,56)">
+  <rect width="534" height="336" rx="12" fill="#302E2D" stroke="rgba(246,244,242,0.10)" stroke-width="1"/>
+  <text x="18" y="28" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#F6F4F2">TechEmpower /json (c=16..512)</text>
+  <text x="516" y="28" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#9A9693">Higher is better (req/s)</text>
+  <line x1="18" y1="40" x2="516" y2="40" stroke="rgba(246,244,242,0.10)" stroke-width="1"/>
+  <text x="18" y="69.8" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="700" fill="#FF6A1F">ferro-http</text>
+  <rect x="130" y="56.0" width="238.0" height="19.6" rx="4" fill="#3D3B39"/>
+  <rect x="130" y="56.0" width="238.0" height="19.6" rx="4" fill="#FF6A1F"/>
+  <text x="516" y="69.8" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="700" fill="#F6F4F2">567.6k/s<tspan font-weight="400" font-size="10.5" fill="#9A9693"> 0 err</tspan></text>
+  <text x="18" y="99.3" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#F6F4F2">actix</text>
+  <rect x="130" y="85.6" width="238.0" height="19.6" rx="4" fill="#3D3B39"/>
+  <rect x="130" y="85.6" width="203.5" height="19.6" rx="4" fill="#6E6B68"/>
+  <text x="516" y="99.3" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#B4B1AF">485.3k/s<tspan font-weight="400" font-size="10.5" fill="#9A9693"> 0 err</tspan></text>
+  <text x="18" y="128.9" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#F6F4F2">may-minihttp</text>
+  <rect x="130" y="115.1" width="238.0" height="19.6" rx="4" fill="#3D3B39"/>
+  <rect x="130" y="115.1" width="203.2" height="19.6" rx="4" fill="#6E6B68"/>
+  <text x="516" y="128.9" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#B4B1AF">484.6k/s<tspan font-weight="400" font-size="10.5" fill="#9A9693"> 0 err</tspan></text>
+  <text x="18" y="158.4" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#F6F4F2">hyper</text>
+  <rect x="130" y="144.7" width="238.0" height="19.6" rx="4" fill="#3D3B39"/>
+  <rect x="130" y="144.7" width="189.5" height="19.6" rx="4" fill="#6E6B68"/>
+  <text x="516" y="158.4" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#B4B1AF">452.0k/s<tspan font-weight="400" font-size="10.5" fill="#9A9693"> 0 err</tspan></text>
+  <text x="18" y="188.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#F6F4F2">axum</text>
+  <rect x="130" y="174.2" width="238.0" height="19.6" rx="4" fill="#3D3B39"/>
+  <rect x="130" y="174.2" width="177.6" height="19.6" rx="4" fill="#6E6B68"/>
+  <text x="516" y="188.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#B4B1AF">423.6k/s<tspan font-weight="400" font-size="10.5" fill="#9A9693"> 0 err</tspan></text>
+  <text x="18" y="217.6" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#F6F4F2">fasthttp</text>
+  <rect x="130" y="203.8" width="238.0" height="19.6" rx="4" fill="#3D3B39"/>
+  <rect x="130" y="203.8" width="158.1" height="19.6" rx="4" fill="#6E6B68"/>
+  <text x="516" y="217.6" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#B4B1AF">377.1k/s<tspan font-weight="400" font-size="10.5" fill="#9A9693"> 0 err</tspan></text>
+  <text x="18" y="247.1" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#F6F4F2">bun</text>
+  <rect x="130" y="233.3" width="238.0" height="19.6" rx="4" fill="#3D3B39"/>
+  <rect x="130" y="233.3" width="137.3" height="19.6" rx="4" fill="#6E6B68"/>
+  <text x="516" y="247.1" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#B4B1AF">327.3k/s<tspan font-weight="400" font-size="10.5" fill="#9A9693"> 0 err</tspan></text>
+  <text x="18" y="276.7" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#F6F4F2">go</text>
+  <rect x="130" y="262.9" width="238.0" height="19.6" rx="4" fill="#3D3B39"/>
+  <rect x="130" y="262.9" width="81.2" height="19.6" rx="4" fill="#6E6B68"/>
+  <text x="516" y="276.7" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#B4B1AF">193.6k/s<tspan font-weight="400" font-size="10.5" fill="#9A9693"> 0 err</tspan></text>
+  <text x="18" y="306.2" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#F6F4F2">nodejs</text>
+  <rect x="130" y="292.4" width="238.0" height="19.6" rx="4" fill="#3D3B39"/>
+  <rect x="130" y="292.4" width="70.5" height="19.6" rx="4" fill="#6E6B68"/>
+  <text x="516" y="306.2" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#B4B1AF">168.2k/s<tspan font-weight="400" font-size="10.5" fill="#9A9693"> 0 err</tspan></text>
+</g>
+  <g transform="translate(566,56)">
+  <rect width="534" height="336" rx="12" fill="#302E2D" stroke="rgba(246,244,242,0.10)" stroke-width="1"/>
+  <text x="18" y="28" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#F6F4F2">TechEmpower /plaintext (16× pipelined)</text>
+  <text x="516" y="28" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#9A9693">Higher is better (req/s)</text>
+  <line x1="18" y1="40" x2="516" y2="40" stroke="rgba(246,244,242,0.10)" stroke-width="1"/>
+  <text x="18" y="69.8" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#F6F4F2">may-minihttp</text>
+  <rect x="130" y="56.0" width="238.0" height="19.6" rx="4" fill="#3D3B39"/>
+  <rect x="130" y="56.0" width="238.0" height="19.6" rx="4" fill="#9E5E54"/>
+  <text x="516" y="69.8" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#B4B1AF">3.39M/s<tspan font-weight="400" font-size="10.5" fill="#9A9693"> 3,360 err</tspan></text>
+  <text x="18" y="99.3" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="700" fill="#FF6A1F">ferro-http</text>
+  <rect x="130" y="85.6" width="238.0" height="19.6" rx="4" fill="#3D3B39"/>
+  <rect x="130" y="85.6" width="217.0" height="19.6" rx="4" fill="#FF6A1F"/>
+  <text x="516" y="99.3" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="700" fill="#F6F4F2">3.09M/s<tspan font-weight="400" font-size="10.5" fill="#9A9693"> 0 err</tspan></text>
+  <text x="18" y="128.9" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#F6F4F2">hyper</text>
+  <rect x="130" y="115.1" width="238.0" height="19.6" rx="4" fill="#3D3B39"/>
+  <rect x="130" y="115.1" width="181.8" height="19.6" rx="4" fill="#6E6B68"/>
+  <text x="516" y="128.9" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#B4B1AF">2.59M/s<tspan font-weight="400" font-size="10.5" fill="#9A9693"> 0 err</tspan></text>
+  <text x="18" y="158.4" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#F6F4F2">fasthttp</text>
+  <rect x="130" y="144.7" width="238.0" height="19.6" rx="4" fill="#3D3B39"/>
+  <rect x="130" y="144.7" width="149.8" height="19.6" rx="4" fill="#6E6B68"/>
+  <text x="516" y="158.4" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#B4B1AF">2.13M/s<tspan font-weight="400" font-size="10.5" fill="#9A9693"> 0 err</tspan></text>
+  <text x="18" y="188.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#F6F4F2">axum</text>
+  <rect x="130" y="174.2" width="238.0" height="19.6" rx="4" fill="#3D3B39"/>
+  <rect x="130" y="174.2" width="146.8" height="19.6" rx="4" fill="#6E6B68"/>
+  <text x="516" y="188.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#B4B1AF">2.09M/s<tspan font-weight="400" font-size="10.5" fill="#9A9693"> 0 err</tspan></text>
+  <text x="18" y="217.6" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#F6F4F2">actix</text>
+  <rect x="130" y="203.8" width="238.0" height="19.6" rx="4" fill="#3D3B39"/>
+  <rect x="130" y="203.8" width="144.2" height="19.6" rx="4" fill="#9E5E54"/>
+  <text x="516" y="217.6" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#B4B1AF">2.05M/s<tspan font-weight="400" font-size="10.5" fill="#9A9693"> 27 err</tspan></text>
+  <text x="18" y="247.1" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#F6F4F2">bun</text>
+  <rect x="130" y="233.3" width="238.0" height="19.6" rx="4" fill="#3D3B39"/>
+  <rect x="130" y="233.3" width="80.7" height="19.6" rx="4" fill="#6E6B68"/>
+  <text x="516" y="247.1" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#B4B1AF">1.15M/s<tspan font-weight="400" font-size="10.5" fill="#9A9693"> 0 err</tspan></text>
+  <text x="18" y="276.7" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#F6F4F2">go</text>
+  <rect x="130" y="262.9" width="238.0" height="19.6" rx="4" fill="#3D3B39"/>
+  <rect x="130" y="262.9" width="19.4" height="19.6" rx="4" fill="#9E5E54"/>
+  <text x="516" y="276.7" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#B4B1AF">276k/s<tspan font-weight="400" font-size="10.5" fill="#9A9693"> 4,713 err</tspan></text>
+  <text x="18" y="306.2" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#F6F4F2">nodejs</text>
+  <rect x="130" y="292.4" width="238.0" height="19.6" rx="4" fill="#3D3B39"/>
+  <rect x="130" y="292.4" width="15.5" height="19.6" rx="4" fill="#9E5E54"/>
+  <text x="516" y="306.2" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#B4B1AF">221k/s<tspan font-weight="400" font-size="10.5" fill="#9A9693"> 9,812 err</tspan></text>
+</g>
+  <text x="24" y="418" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#9A9693">GCP n2-custom-12 (Ice Lake, 12 vCPU, Linux 7.0.0) · Unmodified ./tfb &amp; upstream maintainer code</text>
+  <text x="1096" y="418" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#9A9693">All 9 passed ./tfb --mode verify · 15s/tier</text>
+  <rect x="0.5" y="0.5" width="1119" height="433" rx="16" fill="none" stroke="rgba(246,244,242,0.18)" stroke-width="1"/>
+</svg>

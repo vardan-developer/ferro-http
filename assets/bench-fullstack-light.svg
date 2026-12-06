@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="668" viewBox="0 0 1120 668" role="img" aria-label="12-vCPU Full-Stack Production Benchmark Highlights">
+  <rect width="1120" height="668" rx="16" fill="#F3F3F3"/>
+  <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#111111">12-vCPU Full-Stack Production Benchmarks (<tspan fill="#E8550C">#1 in 9 of 12 Workloads</tspan>)</text>
+  <text x="1096" y="34" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#52504E">Also #1: Plain H1 816k · HTTPS JSON 491k · SSE 9.10M ev/s · H3 63.5k</text>
+  <g transform="translate(20,56)">
+  <rect width="534" height="280" rx="12" fill="#E9E9E8" stroke="rgba(17,17,17,0.11)" stroke-width="1"/>
+  <text x="18" y="28" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#111111">HTTPS TLS 1.3 HTTP/2 Multiplexed</text>
+  <text x="516" y="28" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#6E6B68">h2load -t6 -c120 -m64</text>
+  <line x1="18" y1="40" x2="516" y2="40" stroke="rgba(17,17,17,0.11)" stroke-width="1"/>
+  <text x="18" y="70.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="700" fill="#E8550C">ferro-http</text>
+  <rect x="130" y="56.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="56.0" width="238.0" height="20.0" rx="4" fill="#E8550C"/>
+  <text x="516" y="70.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="700" fill="#111111">1.91M/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> Max 9ms</tspan></text>
+  <text x="18" y="100.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">hyper 1.x</text>
+  <rect x="130" y="86.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="86.0" width="75.2" height="20.0" rx="4" fill="#969491"/>
+  <text x="516" y="100.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">604k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> Max 121ms</tspan></text>
+  <text x="18" y="130.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">nginx 1.30</text>
+  <rect x="130" y="116.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="116.0" width="69.7" height="20.0" rx="4" fill="#969491"/>
+  <text x="516" y="130.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">560k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> Max 23ms</tspan></text>
+  <text x="18" y="160.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">actix-web 4</text>
+  <rect x="130" y="146.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="146.0" width="62.1" height="20.0" rx="4" fill="#969491"/>
+  <text x="516" y="160.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">499k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> Max 23ms</tspan></text>
+  <text x="18" y="190.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">axum 0.8</text>
+  <rect x="130" y="176.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="176.0" width="59.9" height="20.0" rx="4" fill="#969491"/>
+  <text x="516" y="190.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">481k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> Max 138ms</tspan></text>
+  <text x="18" y="220.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">Go 1.26</text>
+  <rect x="130" y="206.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="206.0" width="15.2" height="20.0" rx="4" fill="#969491"/>
+  <text x="516" y="220.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">122k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> Max 408ms</tspan></text>
+  <text x="18" y="250.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">Node.js v22</text>
+  <rect x="130" y="236.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="236.0" width="10.0" height="20.0" rx="4" fill="#969491"/>
+  <text x="516" y="250.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">81k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> Max 164ms</tspan></text>
+</g>
+  <g transform="translate(566,56)">
+  <rect width="534" height="280" rx="12" fill="#E9E9E8" stroke="rgba(17,17,17,0.11)" stroke-width="1"/>
+  <text x="18" y="28" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#111111">Reverse Proxy (4w → 2w upstream)</text>
+  <text x="516" y="28" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#6E6B68">wrk -c200 · +35.8% vs nginx</text>
+  <line x1="18" y1="40" x2="516" y2="40" stroke="rgba(17,17,17,0.11)" stroke-width="1"/>
+  <text x="18" y="70.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="700" fill="#E8550C">ferro-http</text>
+  <rect x="130" y="56.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="56.0" width="238.0" height="20.0" rx="4" fill="#E8550C"/>
+  <text x="516" y="70.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="700" fill="#111111">263.2k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> 9MB</tspan></text>
+  <text x="18" y="100.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">nginx 1.30</text>
+  <rect x="130" y="86.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="86.0" width="175.3" height="20.0" rx="4" fill="#969491"/>
+  <text x="516" y="100.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">193.9k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> 40MB</tspan></text>
+  <text x="18" y="130.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">Bun 1.4.5</text>
+  <rect x="130" y="116.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="116.0" width="96.4" height="20.0" rx="4" fill="#969491"/>
+  <text x="516" y="130.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">106.7k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> 236MB</tspan></text>
+  <text x="18" y="160.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">actix-web 4</text>
+  <rect x="130" y="146.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="146.0" width="87.7" height="20.0" rx="4" fill="#969491"/>
+  <text x="516" y="160.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">97.0k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> 22MB</tspan></text>
+  <text x="18" y="190.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">axum 0.8</text>
+  <rect x="130" y="176.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="176.0" width="73.6" height="20.0" rx="4" fill="#969491"/>
+  <text x="516" y="190.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">81.4k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> 19MB</tspan></text>
+  <text x="18" y="220.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">Go 1.26</text>
+  <rect x="130" y="206.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="206.0" width="29.4" height="20.0" rx="4" fill="#969491"/>
+  <text x="516" y="220.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">32.5k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> 32MB</tspan></text>
+  <text x="18" y="250.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">Node.js v22</text>
+  <rect x="130" y="236.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="236.0" width="18.8" height="20.0" rx="4" fill="#969491"/>
+  <text x="516" y="250.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">20.8k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> 450MB</tspan></text>
+</g>
+  <g transform="translate(20,348)">
+  <rect width="534" height="280" rx="12" fill="#E9E9E8" stroke="rgba(17,17,17,0.11)" stroke-width="1"/>
+  <text x="18" y="28" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#111111">WSS TLS 1.3 WebSockets Echo (240k msgs)</text>
+  <text x="516" y="28" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#6E6B68">120 conns · 0 errors</text>
+  <line x1="18" y1="40" x2="516" y2="40" stroke="rgba(17,17,17,0.11)" stroke-width="1"/>
+  <text x="18" y="70.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="700" fill="#E8550C">ferro-http</text>
+  <rect x="130" y="56.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="56.0" width="238.0" height="20.0" rx="4" fill="#E8550C"/>
+  <text x="516" y="70.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="700" fill="#111111">377.6k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> Max 6.5ms</tspan></text>
+  <text x="18" y="105.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">Go 1.26</text>
+  <rect x="130" y="91.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="91.0" width="215.1" height="20.0" rx="4" fill="#969491"/>
+  <text x="516" y="105.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">341.2k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> Max 9.5ms</tspan></text>
+  <text x="18" y="140.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">Bun 1.4.5</text>
+  <rect x="130" y="126.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="126.0" width="205.8" height="20.0" rx="4" fill="#969491"/>
+  <text x="516" y="140.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">326.5k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> Max 7.5ms</tspan></text>
+  <text x="18" y="175.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">axum 0.8</text>
+  <rect x="130" y="161.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="161.0" width="194.8" height="20.0" rx="4" fill="#969491"/>
+  <text x="516" y="175.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">309.1k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> Max 6.7ms</tspan></text>
+  <text x="18" y="210.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">actix-web 4</text>
+  <rect x="130" y="196.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="196.0" width="183.6" height="20.0" rx="4" fill="#969491"/>
+  <text x="516" y="210.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">291.2k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> Max 6.7ms</tspan></text>
+  <text x="18" y="245.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">Node.js v22</text>
+  <rect x="130" y="231.0" width="238.0" height="20.0" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="231.0" width="91.1" height="20.0" rx="4" fill="#969491"/>
+  <text x="516" y="245.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">144.6k/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> Max 16.6ms</tspan></text>
+</g>
+  <g transform="translate(566,348)">
+  <rect width="534" height="280" rx="12" fill="#E9E9E8" stroke="rgba(17,17,17,0.11)" stroke-width="1"/>
+  <text x="18" y="28" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#111111">HTTPS TLS 1.3 4 MiB Static File (Disk)</text>
+  <text x="516" y="28" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#6E6B68">kTLS sendfile · GB/s</text>
+  <line x1="18" y1="40" x2="516" y2="40" stroke="rgba(17,17,17,0.11)" stroke-width="1"/>
+  <text x="18" y="68.1" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="700" fill="#E8550C">ferro-http</text>
+  <rect x="130" y="56.0" width="238.0" height="16.2" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="56.0" width="238.0" height="16.2" rx="4" fill="#E8550C"/>
+  <text x="516" y="68.1" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="700" fill="#111111">8.60 GB/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> 52MB</tspan></text>
+  <text x="18" y="94.4" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">Bun 1.4.5</text>
+  <rect x="130" y="82.2" width="238.0" height="16.2" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="82.2" width="204.0" height="16.2" rx="4" fill="#969491"/>
+  <text x="516" y="94.4" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">7.37 GB/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> 357MB</tspan></text>
+  <text x="18" y="120.6" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">nginx 1.30</text>
+  <rect x="130" y="108.5" width="238.0" height="16.2" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="108.5" width="159.7" height="16.2" rx="4" fill="#969491"/>
+  <text x="516" y="120.6" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">5.77 GB/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> 109MB</tspan></text>
+  <text x="18" y="146.9" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">Go 1.26</text>
+  <rect x="130" y="134.8" width="238.0" height="16.2" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="134.8" width="155.0" height="16.2" rx="4" fill="#969491"/>
+  <text x="516" y="146.9" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">5.60 GB/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> 122MB</tspan></text>
+  <text x="18" y="173.1" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">hyper 1.x</text>
+  <rect x="130" y="161.0" width="238.0" height="16.2" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="161.0" width="150.3" height="16.2" rx="4" fill="#969491"/>
+  <text x="516" y="173.1" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">5.43 GB/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> 720MB</tspan></text>
+  <text x="18" y="199.4" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">axum 0.8</text>
+  <rect x="130" y="187.2" width="238.0" height="16.2" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="187.2" width="132.0" height="16.2" rx="4" fill="#969491"/>
+  <text x="516" y="199.4" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">4.77 GB/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> 52MB</tspan></text>
+  <text x="18" y="225.6" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">actix-web 4</text>
+  <rect x="130" y="213.5" width="238.0" height="16.2" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="213.5" width="104.6" height="16.2" rx="4" fill="#969491"/>
+  <text x="516" y="225.6" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">3.78 GB/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> 107MB</tspan></text>
+  <text x="18" y="251.9" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#111111">Node.js v22</text>
+  <rect x="130" y="239.8" width="238.0" height="16.2" rx="4" fill="#D8D8D6"/>
+  <rect x="130" y="239.8" width="78.9" height="16.2" rx="4" fill="#969491"/>
+  <text x="516" y="251.9" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" fill="#52504E">2.85 GB/s<tspan font-weight="400" font-size="10.5" fill="#6E6B68"> 956MB</tspan></text>
+</g>
+  <text x="24" y="652" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#6E6B68">GCP n2-custom-12 (Intel Ice Lake, Linux 7.3.3, OpenSSL 3.5.9) · Strict taskset: cores 0-2 servers vs cores 3-5 loadgen</text>
+  <text x="1096" y="652" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#6E6B68">0 errors · 1.68 MB binary · 0 crates</text>
+  <rect x="0.5" y="0.5" width="1119" height="667" rx="16" fill="none" stroke="rgba(17,17,17,0.20)" stroke-width="1"/>
+</svg>

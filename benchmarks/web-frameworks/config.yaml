@@ -1,0 +1,9 @@
+specs: v1
+
+framework:
+  website: https://github.com/vardan-developer/ferro-http
+  version: 0.1
+
+  files:
+    - "ferro-http/Cargo.toml"
+    - "ferro-http/src/**/*.rs"

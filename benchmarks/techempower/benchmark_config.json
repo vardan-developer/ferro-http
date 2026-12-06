@@ -1,0 +1,27 @@
+{
+  "framework": "ferro-http",
+  "tests": [
+    {
+      "default": {
+        "dockerfile": "ferro-http.dockerfile",
+        "json_url": "/json",
+        "plaintext_url": "/plaintext",
+        "port": 8080,
+        "approach": "Realistic",
+        "classification": "Micro",
+        "database": "None",
+        "framework": "ferro-http",
+        "language": "Rust",
+        "flavor": "None",
+        "orm": "Raw",
+        "platform": "None",
+        "webserver": "ferro-http",
+        "os": "Linux",
+        "database_os": "Linux",
+        "display_name": "ferro-http",
+        "notes": "Zero-dependency Rust HTTP server (io_uring + ferro_json)",
+        "versus": "None"
+      }
+    }
+  ]
+}
